@@ -5,6 +5,8 @@ on:
     # hotfix/** : the commit a hotfix release is cut from needs the full run (AGENTS.md, Versioning).
     branches: [main, master, "hotfix/**"]
   # No branches filter: a PR runs for any base branch, including hotfix/**.
+  # "Run workflow" in the Actions tab: the full matrix, macOS included, on any branch (a release rehearsal).
+  workflow_dispatch:
   pull_request:
     # A PR that only changes prose or the README pictures has nothing for the tests to see.
     # Pushes to main and hotfix/** always run everything.
@@ -26,15 +28,55 @@ permissions:
   contents: read
 
 jobs:
+  plan:
+    # Picks the test matrix. macOS runs only for a release (owner 2026-12-10: macOS is slow to get a runner and
+    # not worth waiting for during development). A release commit is a push whose diff changes the version line
+    # of pyproject.toml; a manual "Run workflow" run also gets macOS. PRs and every other push skip it.
+    runs-on: ubuntu-24.04
+    outputs:
+      matrix: ${{ steps.pick.outputs.matrix }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          fetch-depth: 2
+
+      - name: Pick the matrix
+        id: pick
+        env:
+          EVENT: ${{ github.event_name }}
+        run: |
+          python3 - <<'EOF'
+          import json, os, subprocess
+          event = os.environ["EVENT"]
+          u39 = {"os": "ubuntu-24.04", "python-version": "3.9"}
+          u313 = {"os": "ubuntu-24.04", "python-version": "3.13"}
+          w313 = {"os": "windows-latest", "python-version": "3.13"}
+          w39 = {"os": "windows-latest", "python-version": "3.9"}
+          arm = {"os": "ubuntu-24.04-arm", "python-version": "3.12"}
+          mac = [{"os": "macos-latest", "python-version": "3.9"}, {"os": "macos-latest", "python-version": "3.13"}]
+          release = event == "workflow_dispatch"
+          if event == "push":
+              diff = subprocess.run(["git", "diff", "HEAD~1", "HEAD", "--", "pyproject.toml"],
+                                    capture_output=True, text=True).stdout
+              release = any(l[:1] in "+-" and l[1:].lstrip().startswith("version") and "=" in l
+                            for l in diff.splitlines() if not l.startswith(("+++", "---")))
+          if event == "pull_request":
+              include = [u39, u313, w313]
+          else:
+              include = [u39, u313, w39, w313, arm] + (mac if release else [])
+          print("release commit (macOS included):", release)
+          with open(os.environ["GITHUB_OUTPUT"], "a") as out:
+              out.write("matrix=" + json.dumps({"include": include}) + "\n")
+          EOF
+
   test:
+    needs: plan
     runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
-      # A PR gets the ends of the range on Linux and Windows plus one macOS run (3.12, the middle of the range);
-      # main gets 7: ubuntu, macOS and windows at 3.9 and 3.13 (the ends of the range) plus ubuntu-arm at 3.12.
-      # macOS is in the PR set because a main that was red only on macOS let three PRs merge onto it.
-      # The middle versions (3.10 to 3.12) differ least and run nowhere except arm 3.12.
-      matrix: ${{ fromJSON(github.event_name == 'pull_request' && '{"include":[{"os":"ubuntu-24.04","python-version":"3.9"},{"os":"ubuntu-24.04","python-version":"3.13"},{"os":"windows-latest","python-version":"3.13"},{"os":"macos-latest","python-version":"3.12"}]}' || '{"include":[{"os":"ubuntu-24.04","python-version":"3.9"},{"os":"ubuntu-24.04","python-version":"3.13"},{"os":"macos-latest","python-version":"3.9"},{"os":"macos-latest","python-version":"3.13"},{"os":"windows-latest","python-version":"3.9"},{"os":"windows-latest","python-version":"3.13"},{"os":"ubuntu-24.04-arm","python-version":"3.12"}]}') }}
+      # PR: ubuntu 3.9 and 3.13 plus windows 3.13. Push: ubuntu, windows (3.9, 3.13) and ubuntu-arm 3.12; a
+      # release commit adds macOS 3.9 and 3.13. The list is built by the plan job above.
+      matrix: ${{ fromJSON(needs.plan.outputs.matrix) }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
 
@@ -203,7 +245,7 @@ jobs:
     # above; a PR that only changes prose gets it from ci-docs-only.yml, because paths-ignore
     # above skips this whole workflow for such a PR (a skipped workflow reports nothing).
     if: always()
-    needs: [test, gui, js-unit, docker, build]
+    needs: [plan, test, gui, js-unit, docker, build]
     runs-on: ubuntu-24.04
     steps:
       - name: Every job succeeded
