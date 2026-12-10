@@ -92,7 +92,7 @@ from .template_check import check_template
 from .template_drift import check_drift
 from .multifile import read_many
 from .template_update import diff_template_revisions, template_update_report, update_from_answers
-from .usage import field_usage
+from .usage import field_usage, field_usage_summary
 from .validators import validate_relationships
 from .verify import validate_workbook
 from ._xml import PyTbparseError, extract_twb_from_twbx, twbx_extract_files, twbx_list
@@ -140,6 +140,7 @@ __all__ = [
     "suggest_field_renames",
     "suggest_renames",
     "field_usage",
+    "field_usage_summary",
     "Template",
     "TemplateError",
     "make_template",

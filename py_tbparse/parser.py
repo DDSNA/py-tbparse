@@ -235,6 +235,12 @@ class TwbParser:
 
         return internal_last(field_usage(self))
 
+    def get_field_usage_summary(self) -> pd.DataFrame:
+        """How much of each source table the workbook uses; see `usage.field_usage_summary`."""
+        from .usage import field_usage_summary
+
+        return internal_last(field_usage_summary(self))
+
     def get_missing_references(self) -> pd.DataFrame:
         """Calculations that name a field the workbook does not have; see
         `usage.missing_references`."""

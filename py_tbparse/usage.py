@@ -13,12 +13,18 @@ from typing import Optional
 
 import pandas as pd
 
+from ._clean import _TRAILING_HEX32
 from .dashboards import dashboard_targets
 from .parser import TwbParser
 
 USAGE_COLUMNS = [
-    "datasource", "field", "caption", "kind", "datatype", "used",
+    "datasource", "table", "field", "caption", "kind", "datatype", "used",
     "sheets", "dashboards", "calculations",
+]
+
+SUMMARY_COLUMNS = [
+    "datasource", "table", "affected", "fields", "used_fields", "unused_fields",
+    "sheets", "calculations",
 ]
 
 # `[Field]`, `[Parameters].[Parameter 1]`; `]]` escapes a `]` inside a name.
@@ -41,6 +47,32 @@ def _base_field(ref: str) -> str:
     sets and groups are of this form (`none`, and date parts such as `yr`, `tmn`)."""
     m = _INSTANCE.match(ref)
     return f"[{m.group(1)}]" if m else ref
+
+
+def _field_tables(ds) -> dict[str, str]:
+    """Local field name -> the table its `metadata-record` says it comes from (`parent-name`, without the
+    brackets), for the fields where that is one clear name. Left out, so the caller shows an empty table:
+    a field with no record, a record with no `parent-name`, the `Extract` wrapper (an extract hides the
+    source table), and a field the records place in two different tables. Object-model workbooks list each
+    table twice, as `[Orders]` and `[Orders_<32 hex>]`; the plain name wins."""
+    plain: dict[str, set] = {}
+    copies: dict[str, set] = {}
+    for rec in ds.xpath("./connection//metadata-record[@class='column']"):
+        local = rec.findtext("local-name")
+        parent = (rec.findtext("parent-name") or "").strip()
+        if not local or not parent:
+            continue
+        base = parent[1:-1] if parent.startswith("[") and parent.endswith("]") else parent
+        unhexed = _TRAILING_HEX32.sub("", base).replace("]]", "]")   # `]]` escapes a `]` in a name
+        (plain if unhexed == base else copies).setdefault(local, set()).add(unhexed)
+    out: dict[str, str] = {}
+    for local in set(plain) | set(copies):
+        names = plain.get(local) or copies.get(local) or set()
+        if len(names) == 1:
+            (name,) = names
+            if name and name != "Extract":
+                out[local] = name
+    return out
 
 
 def _datasource_fields(ds) -> dict[str, dict]:
@@ -79,6 +111,9 @@ def _datasource_fields(ds) -> dict[str, dict]:
         for f in path.iter("field"):
             fields.setdefault(f.text or "", {"kind": "physical", "caption": None, "datatype": None, "deps": []})
     fields.pop("", None)
+    tables = _field_tables(ds)
+    for name, entry in fields.items():
+        entry["table"] = tables.get(name, "") if entry["kind"] == "physical" else ""
     return fields
 
 
@@ -109,9 +144,12 @@ def field_usage(parser_or_doc) -> pd.DataFrame:
     worksheets, dashboards and calculations use it, directly or through
     other calculations, groups and sets.
 
-    Returns `datasource, field, caption, kind, datatype, used, sheets,
+    Returns `datasource, table, field, caption, kind, datatype, used, sheets,
     dashboards, calculations`. `kind` is `physical`, `calculated`, `group`
-    or `parameter`; the last three columns are sorted lists of names."""
+    or `parameter`; the last three columns are sorted lists of names.
+    `table` is the source table of a physical field, from the workbook's
+    column metadata; it is empty for calculated fields, groups and parameters
+    and whenever the workbook does not name one table (see `_field_tables`)."""
     doc = parser_or_doc.xml_doc if isinstance(parser_or_doc, TwbParser) else parser_or_doc
     by_ds = {ds.get("name"): _datasource_fields(ds)
              for ds in doc.xpath("/workbook/datasources/datasource[@name]")}
@@ -174,12 +212,35 @@ def field_usage(parser_or_doc) -> pd.DataFrame:
             ws = used_by_sheet.get((ds, name), set())
             dbs = set().union(*(dashboards.get(s, set()) for s in ws)) if ws else set()
             rows.append({
-                "datasource": ds, "field": name, "caption": entry["caption"], "kind": entry["kind"],
+                "datasource": ds, "table": entry.get("table", ""), "field": name, "caption": entry["caption"], "kind": entry["kind"],
                 "datatype": entry["datatype"], "used": bool(ws),
                 "sheets": sorted(ws), "dashboards": sorted(dbs),
                 "calculations": sorted(used_by_calc.get((ds, name), set())),
             })
     return pd.DataFrame(rows, columns=USAGE_COLUMNS)
+
+
+def field_usage_summary(parser_or_doc) -> pd.DataFrame:
+    """One row per (datasource, source table) of the physical fields: how much of the table the workbook uses.
+
+    Returns `datasource, table, affected, fields, used_fields, unused_fields, sheets, calculations`.
+    `sheets` and `calculations` are the numbers of distinct worksheets and calculations that use any field of
+    the table (directly or through other calculations, as in `field_usage`), and `affected` is their sum: what
+    removing the table would touch. It sees only what `field_usage` sees, so a field used only by a dashboard
+    action, a parameter's list, another workbook or a published datasource is not counted. Physical fields with
+    no known table share one row with an empty `table`; calculated fields, groups and parameters belong to no
+    table and are not counted."""
+    usage = field_usage(parser_or_doc)
+    phys = usage[usage["kind"] == "physical"]
+    rows = []
+    for (ds, table), grp in phys.groupby(["datasource", "table"], sort=False):
+        sheets = set().union(*map(set, grp["sheets"]))
+        calcs = set().union(*map(set, grp["calculations"]))
+        used = int(grp["used"].sum())
+        rows.append({"datasource": ds, "table": table, "fields": len(grp), "used_fields": used,
+                     "unused_fields": len(grp) - used, "sheets": len(sheets), "calculations": len(calcs),
+                     "affected": len(sheets) + len(calcs)})
+    return pd.DataFrame(rows, columns=SUMMARY_COLUMNS)
 
 
 MISSING_COLUMNS = ["datasource", "calculation", "caption", "missing"]
