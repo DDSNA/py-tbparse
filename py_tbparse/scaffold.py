@@ -22,6 +22,7 @@ from typing import Optional, Union
 import pandas as pd
 from lxml import etree
 
+from . import _output
 from .errors import OutputRefusedError, UsageError
 from .dashboards import CONTAINER_KINDS, _dashboard_xpath, integrity_check, zone_kind
 from ._xml import PathLike, PyTbparseError, parse_bytes
@@ -329,11 +330,10 @@ def apply_scaffold(wb: Union[TwbParser, str, os.PathLike], scaffold: Union[dict,
     out = Path(output_path) if output_path else source.with_name(f"{source.stem}_scaffold{source.suffix}")
     if out.suffix.lower() != source.suffix.lower():
         raise ScaffoldUsageError(f"output must end in {source.suffix}, got {out.suffix or 'no extension'}")
-    if out.exists() and (out.resolve() == source.resolve() or out.samefile(source) or not overwrite):
+    if out.exists() and (_output.is_same_file(out, source) or not overwrite):
         raise OutputRefusedError(f"refusing to overwrite existing file: {out}")
     data = build_scaffold_workbook(parser, scaffold, name, sheets, allow_empty, report)
-    with open(out, "wb" if overwrite else "xb") as fh:
-        fh.write(data)
+    _output.write_new(out, data, overwrite)
     return str(out)
 
 

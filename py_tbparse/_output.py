@@ -29,7 +29,10 @@ def is_same_file(out: PathLike, source: PathLike) -> bool:
             return os.path.samefile(out, source)
         except OSError:
             pass
-    return out.resolve() == source.resolve()
+    try:
+        return out.resolve() == source.resolve()
+    except RuntimeError as exc:              # Python 3.9: a symlink loop raises RuntimeError, later versions OSError
+        raise OSError(f"cannot resolve {out} or {source}: {exc}") from None
 
 
 def _refuse_inputs(path: Path, inputs: Iterable[PathLike], input_message: Optional[str]) -> None:
@@ -57,13 +60,11 @@ def open_new(path: PathLike, overwrite: bool = False, *, inputs: Iterable[PathLi
     _refuse_inputs(p, inputs, input_message)
     if p.exists() and not overwrite:
         raise OutputRefusedError(exists_message or f"refusing to overwrite existing file: {p}")
-    fh: Optional[BinaryIO] = None
-    try:
-        fh = open(p, "xb")
-    except FileExistsError:
-        if not overwrite:
+    if not overwrite:                        # a new file: "xb" refuses one created since the check
+        try:
+            fh = open(p, "xb")
+        except FileExistsError:
             raise OutputRefusedError(exists_message or f"refusing to overwrite existing file: {p}") from None
-    if fh is not None:                       # a new file: no old content to protect
         try:
             with fh:
                 yield fh
@@ -71,9 +72,13 @@ def open_new(path: PathLike, overwrite: bool = False, *, inputs: Iterable[PathLi
             _remove(str(p))
             raise
         return
+    # overwrite (the file may not exist yet): temp file next to the target, so the result appears atomically
     target = os.path.realpath(p)             # replace the file a symlink points to, keep the link
-    fd, tmp = tempfile.mkstemp(dir=os.path.dirname(target) or ".", prefix="." + os.path.basename(target) + ".",
-                               suffix=".tmp")
+    try:
+        fd, tmp = tempfile.mkstemp(dir=os.path.dirname(target) or ".", prefix="." + os.path.basename(target) + ".",
+                                   suffix=".tmp")
+    except OSError as exc:                   # report the output path, not the temp name
+        raise OSError(exc.errno, exc.strerror, str(p)) from None
     try:
         with os.fdopen(fd, "wb") as tf:
             yield tf

@@ -26,6 +26,7 @@ from pathlib import Path
 import pandas as pd
 from lxml import etree
 
+from . import _output
 from .errors import INTERRUPTED, ExitCode, RefusedError, InputError, OutputRefusedError, UsageError, _ENVIRONMENT_ERRNOS, exit_code_for
 from ._tables import TABLE_NAMES, TABLE_SPECS
 from .batch import scan_folder
@@ -102,26 +103,10 @@ def _create_output(output, text: str, inputs=()) -> None:
     if writing it fails.
     """
     out = Path(output)
-    for src in inputs:
-        try:
-            same = out.exists() and os.path.samefile(out, src)
-        except OSError:
-            same = False
-        if same:
-            raise OutputRefusedError(f"{out} is the input file; refusing to overwrite it, give another -o")
-    try:
-        fh = open(out, "x", encoding="utf-8")
-    except FileExistsError:
-        raise OutputRefusedError(f"{out} already exists; move or delete it first") from None
-    try:
-        with fh:
-            fh.write(text)
-    except BaseException:
-        try:
-            out.unlink()    # this call created the file: do not leave a partial or empty one behind
-        except OSError:
-            pass
-        raise
+    # text mode used to translate "\n" to the platform's line ending; keep that
+    _output.write_new(out, text.replace("\n", os.linesep).encode("utf-8"), False, inputs=inputs,
+                      exists_message=f"{out} already exists; move or delete it first",
+                      input_message=f"{out} is the input file; refusing to overwrite it, give another -o")
 
 
 def _write(text: str, output: str | None, stream=None, inputs=()) -> None:
