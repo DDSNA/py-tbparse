@@ -424,7 +424,7 @@ def copy_dashboards(source, target, dashboards: Iterable[str], output_path: Opti
         raise SheetCopyUsageError(f"output must end in {tpath.suffix}, got {out.suffix or 'no extension'}")
     sp = _parser(source)
     for p in (tpath, Path(sp.twbx_path or sp.path)):
-        if out.exists() and out.resolve() == p.resolve():
+        if out.exists() and p.exists() and (out.resolve() == p.resolve() or out.samefile(p)):
             raise OutputRefusedError(f"refusing to overwrite an input: {out}")
     if out.exists() and not overwrite:
         raise OutputRefusedError(f"refusing to overwrite existing file: {out}")
