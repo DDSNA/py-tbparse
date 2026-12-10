@@ -299,4 +299,5 @@ def test_missing_folder_error_names_the_output(tmp_path):
     for overwrite in (False, True):
         with pytest.raises(FileNotFoundError) as e:
             write_new(out, b"x", overwrite)
-        assert str(out) in str(e.value) and ".tmp" not in str(e.value)
+        msg = str(e.value).replace("\\\\", "\\")     # Windows shows the path repr-escaped
+        assert out.name in msg and out.parent.name in msg and ".tmp" not in msg
