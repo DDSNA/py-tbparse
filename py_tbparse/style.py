@@ -688,6 +688,10 @@ def export_palettes(sources: list, output_path: PathLike, select=None, on_clash:
 
 # ------------------------------------------------------------------ check --
 
+def _reason(e: BaseException) -> str:
+    return getattr(e, "strerror", None) or str(e)
+
+
 def check_style_file(path: Union[str, os.PathLike], *, raise_unreadable: bool = False) -> list[str]:
     """Problems in a `.tps` or `.style.json` file; an empty list means nothing was found. A line starting
     `warning:` is worth a look but does not make the file unusable.
@@ -711,7 +715,7 @@ def check_style_file(path: Union[str, os.PathLike], *, raise_unreadable: bool = 
             return [str(e)]
         except (OSError, UnicodeDecodeError) as e:   # a folder, no permission, not UTF-8
             if raise_unreadable:
-                raise StyleReadError(f"{path}: cannot be read: {getattr(e, "strerror", None) or e}") from e
+                raise StyleReadError(f"{path}: cannot be read: {_reason(e)}") from e
             raise
         return [f"warning: {w}" for w in style_warnings(style)]
     if path.suffix.lower() != ".tps":
@@ -729,7 +733,7 @@ def check_style_file(path: Union[str, os.PathLike], *, raise_unreadable: bool = 
         return [str(e)]
     except (OSError, UnicodeDecodeError) as e:
         if raise_unreadable:
-            raise StyleReadError(f"{path}: cannot be read: {getattr(e, "strerror", None) or e}") from e
+            raise StyleReadError(f"{path}: cannot be read: {_reason(e)}") from e
         raise
     return palette_problems(records)
 
