@@ -213,7 +213,7 @@ def _run_diff(argv: list[str]) -> int:
         a, b, table=args.table, dashboard=args.dashboard, include_parameters=args.include_parameters
     )
     _write(_df_text(df, args.format), args.output, inputs=(args.workbook_a, args.workbook_b))
-    return 0
+    return int(ExitCode.OK)
 
 
 def build_batch_arg_parser() -> argparse.ArgumentParser:
@@ -245,7 +245,7 @@ def _run_batch(argv: list[str]) -> int:
         include_parameters=args.include_parameters,
     )
     _write(_df_text(df, args.format), args.output)
-    return 0
+    return int(ExitCode.OK)
 
 
 def build_rename_arg_parser() -> argparse.ArgumentParser:
@@ -336,7 +336,7 @@ def _run_rename(argv: list[str]) -> int:
         except Exception as e:
             return _fail(e)
         print(f"wrote {out} ({int(mapping['changed'].sum())} renames from {args.apply})", file=sys.stderr)
-        return 0
+        return int(ExitCode.OK)
     try:
         ref = _load_workbook(args.reference) if args.reference else None
     except _UnreadableWorkbook as e:
@@ -357,7 +357,7 @@ def _run_rename(argv: list[str]) -> int:
         except Exception as e:
             return _fail(e)
         _write(_df_text(gaps, args.format), args.output, inputs=(args.workbook,))
-        return 0
+        return int(ExitCode.OK)
 
     kwargs = dict(reference=ref, style=args.style, fuzzy_cutoff=args.cutoff, datasource=args.datasource)
     if args.acronyms:
@@ -382,7 +382,7 @@ def _run_rename(argv: list[str]) -> int:
         except Exception as e:
             return _fail(e)
         print(f"wrote {out}", file=sys.stderr)
-    return 0
+    return int(ExitCode.OK)
 
 
 def build_template_arg_parser() -> argparse.ArgumentParser:
@@ -435,7 +435,7 @@ def build_template_arg_parser() -> argparse.ArgumentParser:
                     "template's mapping or the saved answers: a missing column, another encoding or separator, a "
                     "renamed or new column, a type conflict, a moved Excel header, an empty file. Findings go to "
                     "stdout, a count and the fingerprints to stderr; the exit code is 1 when a finding is at or "
-                    "above --fail-on, 2 when the template or files cannot be read or an option is wrong, 3 when a "
+                    "above --fail-on, 4 when the template or files cannot be read, 2 when an option is wrong, 3 when a "
                     "rule crashed. Nothing is written unless --save-answers is given. Rule ids are stable.",
         epilog="rules:\n" + drift_rules_help(),
     )
@@ -617,7 +617,7 @@ def _run_apply_folder(ap, args) -> int:
     where = args.output_dir or str(Path(args.directory) / "out")
     print(f"{counts.get('ok', 0)} written, {counts.get('skipped', 0)} skipped, {counts.get('error', 0)} failed; "
           f"summary in {Path(where) / 'summary.csv'}", file=sys.stderr)
-    return 0 if (table["status"] == "ok").all() else int(ExitCode.PARTIAL)
+    return int(ExitCode.OK) if (table["status"] == "ok").all() else int(ExitCode.PARTIAL)
 
 
 def _run_targets() -> int:
@@ -629,7 +629,7 @@ def _run_targets() -> int:
     print("evidence 'corpus': the connection is copied from workbooks Tableau wrote. Types that no corpus workbook "
           "shows for a class are copied from a sibling class and reported as unverified. No target file has been "
           "opened in Tableau yet.", file=sys.stderr)
-    return 0
+    return int(ExitCode.OK)
 
 
 def _run_target_make(ap, args) -> int:
@@ -679,7 +679,7 @@ def _run_target_make(ap, args) -> int:
         print(f"note: not seen in Tableau's own output for class {target['class']}: {', '.join(target['unverified_types'])}",
               file=sys.stderr)
     print(f"wrote {out} ({len(target['columns'])} column(s)); not opened in Tableau", file=sys.stderr)
-    return 0
+    return int(ExitCode.OK)
 
 
 def _sheet_arg(value):
@@ -694,7 +694,7 @@ def _run_template_update(ap, args) -> int:
         table = template_update_report(t, args.workbook, old=args.old, data=args.data)
         if t.manifest_sha256 == (load_answers(args.workbook).get("template") or {}).get("manifest_sha256"):
             print("this workbook was made from exactly this template: nothing to update", file=sys.stderr)
-            return 0
+            return int(ExitCode.OK)
         print(f"template revision {t.revision}: {len(table)} change(s)" if len(table) else "no changes that touch the answers",
               file=sys.stderr)
         _write(_df_text(table, args.format), None)
@@ -704,7 +704,7 @@ def _run_template_update(ap, args) -> int:
         if (table["impact"] == "needs-value").any():
             print("new tokens need a value: pass --token NAME=VALUE (or give the token a default in the template)",
                   file=sys.stderr)
-        return 0
+        return int(ExitCode.OK)
     try:
         out = update_from_answers(
             t, args.workbook, output_path=args.write or None, report=report, allow_missing=args.allow_missing,
@@ -716,7 +716,7 @@ def _run_template_update(ap, args) -> int:
         raise
     if out is None:
         print("this workbook was made from exactly this template: nothing to update", file=sys.stderr)
-        return 0
+        return int(ExitCode.OK)
     if not report["id_checked"]:
         print("note: the template or the answers have no template id, so they could not be matched", file=sys.stderr)
     for label, key in (("columns added", "columns_added"), ("columns gone", "columns_removed"),
@@ -726,7 +726,7 @@ def _run_template_update(ap, args) -> int:
         if report.get(key):
             print(f"note: {label}: {', '.join(report[key])}", file=sys.stderr)
     print(f"wrote {out} (template revision {t.revision}, {len(report['changes'])} change(s))", file=sys.stderr)
-    return 0
+    return int(ExitCode.OK)
 
 
 def _ids(text: str | None, option: str = "--only") -> list[str] | None:
@@ -740,6 +740,14 @@ def _ids(text: str | None, option: str = "--only") -> list[str] | None:
     return ids
 
 
+def _finding_exit(found, fail_on: str, crashed) -> ExitCode:
+    """Exit code of a rule run: 3 when a rule crashed (a bug, whatever the findings), else 1 when a finding is at
+    or above ``fail_on``, else 0."""
+    if crashed:
+        return ExitCode.CRASH
+    return ExitCode.FINDING if exceeds(found, fail_on) else ExitCode.OK
+
+
 def _run_template_check(args) -> int:
     found = check_template(args.template, only=_ids(args.only, "--only"), skip=_ids(args.skip, "--skip") or ())
     _write(format_findings(found, args.format, path=args.template), None)
@@ -749,8 +757,7 @@ def _run_template_check(args) -> int:
         for rule_id in crashed:
             print(f"rule {rule_id} crashed (a bug in py-tbparse, not a finding about the template):\n"
                   + found.attrs["tracebacks"][rule_id], file=sys.stderr)
-        return 3
-    return 1 if exceeds(found, args.fail_on) else 0
+    return _finding_exit(found, args.fail_on, crashed)
 
 
 def _run_template_drift(args) -> int:
@@ -772,10 +779,10 @@ def _run_template_drift(args) -> int:
         for rule_id in crashed:
             print(f"rule {rule_id} crashed (a bug in py-tbparse, not a finding about the files):\n"
                   + found.attrs["tracebacks"][rule_id], file=sys.stderr)
-        return 3
+        return _finding_exit(found, args.fail_on, crashed)
     if args.save_answers:
         print(f"wrote {args.save_answers}", file=sys.stderr)
-    return 1 if exceeds(found, args.fail_on) else 0
+    return _finding_exit(found, args.fail_on, crashed)
 
 
 def _run_template(argv: list[str]) -> int:
@@ -802,7 +809,7 @@ def _run_template(argv: list[str]) -> int:
             print(f"wrote {out} ({req} required field(s), {len(t.parameters())} parameter(s)"
                   + (f", {len(tokens)} token(s): {', '.join(x['name'] for x in tokens)}" if tokens else "") + ")",
                   file=sys.stderr)
-            return 0
+            return int(ExitCode.OK)
 
         if args.action == "targets":
             return _run_targets()
@@ -823,7 +830,7 @@ def _run_template(argv: list[str]) -> int:
                 print(f"wrote {args.output}", file=sys.stderr)
             else:
                 sys.stdout.write(page)
-            return 0
+            return int(ExitCode.OK)
         if args.action == "show":
             if t.manifest.get("description"):
                 print(t.manifest["description"], file=sys.stderr)
@@ -834,7 +841,7 @@ def _run_template(argv: list[str]) -> int:
             if args.format == "table" and len(t.tokens()):
                 print("\nTokens ({{name}}; give them with --token NAME=VALUE):")
                 _write(_df_text(t.tokens(), args.format), None)
-            return 0
+            return int(ExitCode.OK)
 
         params = {}
         for item in args.param:
@@ -890,14 +897,14 @@ def _run_template(argv: list[str]) -> int:
             if not broken.empty:
                 print("required fields are unmapped; edit the mapping (--mapping-out / --mapping) "
                       "or pass --allow-missing", file=sys.stderr)
-            return 0
+            return int(ExitCode.OK)
         report: dict = {}
         out = apply_template(t, data, mapping=mapping, params=plan.params, output_path=args.write or None,
                              datasource=datasource, allow_missing=args.allow_missing, report=report,
                              answers=args.answers, profile=args.profile, tokens=plan.tokens)
         print(f"wrote {out} ({report['mapped']} field(s) mapped, {report['missing']} missing, "
               f"{report['parameters']} parameter(s) set)", file=sys.stderr)
-        return 0
+        return int(ExitCode.OK)
     except Exception as e:
         return _fail(e)
 
@@ -981,18 +988,18 @@ def _run_library(argv: list[str]) -> int:
             if report["unsupported"]:
                 print(f"not exported (they refer to another datasource): {', '.join(report['unsupported_names'])}",
                       file=sys.stderr)
-            return 0
+            return int(ExitCode.OK)
         if args.action == "show":
             lib = load_library(args.library)
             if args.markdown:
                 sys.stdout.write(_library_markdown(lib))
-                return 0
+                return int(ExitCode.OK)
             if lib.get("description"):
                 print(lib["description"], file=sys.stderr)
             print(_df_text(library_table(lib), "table"))
             for e in lib["entries"]:
                 print(f"\n{e.get('caption') or e['name']} ({e['kind']}):\n{e.get('formula_display') or e.get('formula')}")
-            return 0
+            return int(ExitCode.OK)
         parser = TwbParser(args.workbook)
         library = load_library(args.library)
         try:
@@ -1021,7 +1028,7 @@ def _run_library(argv: list[str]) -> int:
             names = report["failed_names"] + report["skipped_dependents_names"]
             print(f"not imported: {', '.join(names)}", file=sys.stderr)
             return int(ExitCode.PARTIAL)
-        return 0
+        return int(ExitCode.OK)
     except Exception as e:
         return _fail(e)
 
@@ -1129,7 +1136,7 @@ def _run_style(argv: list[str]) -> int:
             if args.what in ("formats", "all"):
                 srcs = [x for x in args.source if not x.lower().endswith(".tps")]
                 print(_df_text(_style.format_table(srcs, scopes=scopes), args.format))
-            return 0
+            return int(ExitCode.OK)
         if args.action == "extract":
             out = Path(args.output)
             if not out.name.lower().endswith(".style.json"):
@@ -1158,7 +1165,7 @@ def _run_style(argv: list[str]) -> int:
             for w in _style.style_warnings(style):
                 print(f"warning: {w}", file=sys.stderr)
             print("a summary of what the workbook does, not a record of one zone; not opened in Tableau", file=sys.stderr)
-            return 0
+            return int(ExitCode.OK)
         if args.action == "apply":
             scopes = tuple(x.strip() for x in args.scope.split(",") if x.strip())
             opts = dict(scopes=scopes, dashboards=args.dashboard or None, sheets=args.sheet or None, force=args.force,
@@ -1175,7 +1182,7 @@ def _run_style(argv: list[str]) -> int:
                     print(f"{len(kept)} format(s) would be kept because the target already sets them (any existing "
                           "format counts, even Tableau's defaults); --force replaces them", file=sys.stderr)
                 print("plan only, nothing written; add --write to write a new file", file=sys.stderr)
-                return 0
+                return int(ExitCode.OK)
             report = {}
             out = _style.apply_style(args.target, args.style, output_path=args.output, overwrite=args.overwrite,
                                      palettes=args.palettes, palette_on_clash=args.palette_on_clash, report=report, **opts)
@@ -1197,7 +1204,7 @@ def _run_style(argv: list[str]) -> int:
                 print("not written (unsupported or no target): " + ", ".join(report["unsupported"] + report["no_target"]),
                       file=sys.stderr)
                 return int(ExitCode.PARTIAL)
-            return 0
+            return int(ExitCode.OK)
         if args.action == "check":
             try:
                 problems = _style.check_style_file(args.file, raise_unreadable=True)
@@ -1207,7 +1214,7 @@ def _run_style(argv: list[str]) -> int:
                 print(line)
             hard = [p for p in problems if not p.startswith("warning:")]
             print(f"{args.file}: {len(hard)} problem(s)" if hard else f"{args.file}: no problems found", file=sys.stderr)
-            return 1 if hard else 0
+            return int(ExitCode.FINDING) if hard else int(ExitCode.OK)
         report: dict = {}
         if args.action == "export":
             out = _style.export_palettes(args.source, args.output, select=args.palette or None,
@@ -1222,9 +1229,9 @@ def _run_style(argv: list[str]) -> int:
                 if clashes:
                     print(f"{clashes} palette name(s) clash with other colours; --on-clash replace, rename or skip "
                           "decides what happens (the default, fail, writes nothing)", file=sys.stderr)
-                    return 1
+                    return int(ExitCode.FINDING)
                 print("plan only, nothing written; add --write to write a new file", file=sys.stderr)
-                return 0
+                return int(ExitCode.OK)
             out = _style.import_palettes(args.target, args.library, output_path=args.output, on_clash=args.on_clash,
                                          select=args.palette or None, overwrite=args.overwrite, report=report)
             print(f"wrote {out}", file=sys.stderr)
@@ -1241,7 +1248,7 @@ def _run_style(argv: list[str]) -> int:
         if report["invalid"]:
             print(f"not written (invalid): {', '.join(report['invalid'])}", file=sys.stderr)
             return int(ExitCode.PARTIAL)
-        return 0
+        return int(ExitCode.OK)
     except Exception as e:
         return _fail(e)
 
@@ -1298,13 +1305,13 @@ def _run_scaffold(argv: list[str]) -> int:
             print(f"wrote {out}", file=sys.stderr)
             print(f"{len(sc['slots'])} slot(s); dropped {len(sc['dropped'])} item(s) (scaffold show lists them)",
                   file=sys.stderr)
-            return 0
+            return int(ExitCode.OK)
         if args.action == "show":
             sc = _scaffold.load_scaffold(args.scaffold)
             if args.format == "json":
                 print(json.dumps({k: sc.get(k) for k in ("name", "description", "source", "slots", "dropped")},
                                  indent=2, ensure_ascii=False))
-                return 0
+                return int(ExitCode.OK)
             if args.format == "table":
                 print(f"scaffold {sc.get('name')!r} from dashboard {sc.get('source', {}).get('dashboard')!r}")
                 print("\nslots")
@@ -1312,7 +1319,7 @@ def _run_scaffold(argv: list[str]) -> int:
             if args.format == "table":
                 print("\ndropped")
                 print(_df_text(_scaffold.scaffold_dropped(sc), "table"))
-            return 0
+            return int(ExitCode.OK)
         sheets = list(args.sheet)
         if args.sheets:
             sheets += [s.strip() for s in args.sheets.split(",") if s.strip()]
@@ -1321,14 +1328,14 @@ def _run_scaffold(argv: list[str]) -> int:
             plan = _scaffold.scaffold_plan(args.workbook, sc, args.name, sheets, allow_empty=args.allow_empty)
             print(_df_text(plan, args.format))
             print("plan only, nothing written; add --write to write a new file", file=sys.stderr)
-            return 0
+            return int(ExitCode.OK)
         report: dict = {}
         out = _scaffold.apply_scaffold(args.workbook, sc, args.name, sheets, output_path=args.output,
                                        overwrite=args.overwrite, allow_empty=args.allow_empty, report=report)
         print(f"wrote {out}", file=sys.stderr)
         print(f"new dashboard {args.name!r}: {report['zones']} zone(s); existing dashboards untouched", file=sys.stderr)
         print("not opened in Tableau: check a copy first", file=sys.stderr)
-        return 0
+        return int(ExitCode.OK)
     except Exception as e:
         return _fail(e)
 
@@ -1373,8 +1380,7 @@ def _run_audit(argv: list[str]) -> int:
         for rule_id in crashed:
             print(f"rule {rule_id} crashed (a bug in py-tbparse, not a finding about the workbook):\n"
                   + found.attrs["tracebacks"][rule_id], file=sys.stderr)
-        return 3
-    return 1 if exceeds(found, args.fail_on) else 0
+    return _finding_exit(found, args.fail_on, crashed)
 
 
 def _run_sanitize(argv: list[str]) -> int:
@@ -1415,7 +1421,7 @@ def _run_sanitize(argv: list[str]) -> int:
     else:
         print(f"wrote {report['output']}: {sum(report['removed'].values())} item(s) removed, "
               f"{len(report['leftovers'])} leftover(s) listed (use --report to see them)", file=sys.stderr)
-    return 0
+    return int(ExitCode.OK)
 
 
 def _run_prune(argv: list[str]) -> int:
@@ -1461,7 +1467,7 @@ def _run_prune(argv: list[str]) -> int:
         print(json.dumps(report, indent=2, ensure_ascii=False))
     else:
         print(prune_report(report))
-    return 0
+    return int(ExitCode.OK)
 
 
 def _run_sheet(argv: list[str]) -> int:
@@ -1518,7 +1524,7 @@ def _run_sheet(argv: list[str]) -> int:
         return int(ExitCode.REFUSED) if out else int(ExitCode.FINDING)
     if report["refused"]:
         return int(ExitCode.PARTIAL) if out else int(ExitCode.FINDING)   # a dry run reports it as a finding
-    return 0
+    return int(ExitCode.OK)
 
 
 def _run_dashboard(argv: list[str]) -> int:
@@ -1578,7 +1584,7 @@ def _run_dashboard(argv: list[str]) -> int:
         return int(ExitCode.REFUSED) if out else int(ExitCode.FINDING)
     if report["refused"]:
         return int(ExitCode.PARTIAL) if out else int(ExitCode.FINDING)   # a dry run reports it as a finding
-    return 0
+    return int(ExitCode.OK)
 
 
 def _run_slice(argv: list[str]) -> int:
@@ -1623,7 +1629,7 @@ def _run_slice(argv: list[str]) -> int:
         print("error: the result has new integrity problems; --write would refuse it and write nothing",
               file=sys.stderr)
         return int(ExitCode.INTEGRITY)
-    return 0
+    return int(ExitCode.OK)
 
 
 def _run_docs(argv: list[str], prog: str = "py-tbparse docs") -> int:
@@ -1646,7 +1652,7 @@ def _run_docs(argv: list[str], prog: str = "py-tbparse docs") -> int:
         print(f"wrote {args.output}", file=sys.stderr)
     else:
         sys.stdout.write(page)
-    return 0
+    return int(ExitCode.OK)
 
 
 def _run_diff_xml(argv: list[str]) -> int:
@@ -1671,7 +1677,7 @@ def _run_diff_xml(argv: list[str]) -> int:
         _write(text, args.output, inputs=(args.workbook_a, args.workbook_b))
     else:
         sys.stdout.write(text)
-    return 1 if text else 0
+    return int(ExitCode.FINDING) if text else int(ExitCode.OK)
 
 
 # subcommand name -> (runner, extra keyword arguments); the one place that lists the subcommands
@@ -1763,7 +1769,7 @@ def main(argv: list[str] | None = None) -> int:
     except (Exception, KeyboardInterrupt) as e:
         if _is_closed_pipe(e):
             _stdout_to_devnull()
-            return 0
+            return int(ExitCode.OK)
         return _fail(e)
 
 
@@ -1781,14 +1787,14 @@ def _main(argv: list[str] | None) -> int:
     if args.table == "tables":
         for name in TABLE_NAMES:
             print(name)
-        return 0
+        return int(ExitCode.OK)
 
     parser = _load_workbook(args.workbook)
 
     if args.table == "graph":
         dot = parser.get_relationship_graph_dot(include_inferred=args.include_inferred)
         _write(dot, args.output, inputs=(args.workbook,))
-        return 0
+        return int(ExitCode.OK)
 
     if args.table == "validate":
         result = parser.validate()
@@ -1811,7 +1817,7 @@ def _main(argv: list[str] | None) -> int:
                 lines.append(f"\n{name}:")
                 lines.append(df.to_string(index=False))
             _write("\n".join(lines), args.output, inputs=(args.workbook,))
-        return 0 if result["ok"] else int(ExitCode.INTEGRITY)
+        return int(ExitCode.OK) if result["ok"] else int(ExitCode.INTEGRITY)
 
     getter = TABLE_SPECS[args.table]
     df = getter(
@@ -1820,7 +1826,7 @@ def _main(argv: list[str] | None) -> int:
         include_parameters=args.include_parameters,
     )
     _write(_df_text(df, args.format), args.output, inputs=(args.workbook,))
-    return 0
+    return int(ExitCode.OK)
 
 
 if __name__ == "__main__":

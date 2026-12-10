@@ -76,7 +76,7 @@ def rule(rule_id: str, scope: str, severity: str = "info", fix: str = "", title:
     def register(func: Callable) -> Callable:
         old = _RULES.get(rule_id)
         if old is not None and (old.func.__module__, old.func.__qualname__) != (func.__module__, func.__qualname__):
-            raise ValueError(f"rule {rule_id} is already registered ({old.func.__name__})")
+            raise UsageError(f"rule {rule_id} is already registered ({old.func.__name__})")
         # the same function registered again (`importlib.reload` of its module) replaces itself
         name = title or ((func.__doc__ or "").strip().splitlines()[0] if func.__doc__ else "")
         _RULES[rule_id] = _Rule(rule_id, scope, severity, fix, func, name, bool(title))
@@ -131,7 +131,7 @@ def run_rules(subject: Subject, scope: str, only: Optional[Iterable[str]] = None
     object and detail (so the same input always gives the same frame). `only` keeps just those
     rule ids, `skip` drops them; an id that is not a rule of the scope is an error."""
     if not rule_ids(scope):
-        raise ValueError(f"no rules for scope {scope!r}")
+        raise UsageError(f"no rules for scope {scope!r}")
     keep = _selected(scope, only, "only")
     if keep is not None and not keep:
         raise UsageError("only: no rule ids given (an empty list would run nothing; leave it out to run every rule)")

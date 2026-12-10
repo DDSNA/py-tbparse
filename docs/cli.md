@@ -36,7 +36,7 @@ Tables: `overview`, `datasources`, `parameters`, `fields`, `raw-fields`, `calcul
 
 ## Exit codes
 
-This table is the one place that lists every exit code, per command. 0.6.0 moves every command to one scheme (0 ok, 1 finding, 2 usage, 3 crash, 4 bad input, 5 refused, 6 integrity, 7 partial). The move is in progress on `main`: rows that still use the old meanings say so in their cells. Released versions up to 0.5.x use the old table. The per-command pages say the same as this table or link here. [ci.md](ci.md) has the CI view of `validate`, `audit` and `template check`.
+This table is the one place that lists every exit code, per command. 0.6.0 moves every command to one scheme (0 ok, 1 finding, 2 usage, 3 crash, 4 bad input, 5 refused, 6 integrity, 7 partial). Released versions up to 0.5.x use the old table. The per-command pages say the same as this table or link here. [ci.md](ci.md) has the CI view of `validate`, `audit` and `template check`.
 
 | Command | 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7 |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
@@ -64,10 +64,11 @@ This table is the one place that lists every exit code, per command. 0.6.0 moves
 | `sheet copy SRC --to TARGET` | done, or a dry run with nothing refused | a dry run with a refused sheet (a dry run is 0 if clean, 1 if it found what `--write` would refuse) | usage error | an unexpected error (traceback on stderr; a bug) | unreadable file, sheet not found in the source | clash under `--on-clash fail`, `--strict` refusal, nothing copyable, output refused (nothing written) | not used | some sheet was refused; the others are copied (written with `--write`); a dry run with a refused sheet returns 1 |
 | `dashboard copy SRC --to TARGET` | done, or a dry run with nothing refused | a dry run with a refused dashboard (a dry run is 0 if clean, 1 if it found what `--write` would refuse) | usage error | an unexpected error (traceback on stderr; a bug) | unreadable file, dashboard not found in the source | as for `sheet copy` | not used | some dashboard was refused; the others are copied; a dry run with a refused dashboard returns 1 |
 | `docs WORKBOOK`, `dictionary WORKBOOK` | written or printed | not used | usage error | an unexpected error (traceback on stderr; a bug) | workbook cannot be read, or `-o` cannot be written | `-o` exists or is the workbook itself | not used | not used |
-| `python -m py_tbparse.precommit audit\|validate\|template-check FILE...` | every file gave 0 | the worst code of the files was 1 | the worst code was 2, or an unknown hook command | the worst code was 3 | the worst code was 4 (`validate` could not load a file). Until A8 the hook takes the numerically largest code, so 4 to 7 hide a 3 | not used | not used | not used |
+| `python -m py_tbparse.precommit audit\|validate\|template-check FILE...` | every file gave 0 | a file gave 1 and none gave a code that comes before 1 in the precedence | a usage error, or an unknown hook command (a 3 still wins) | a file crashed (3 wins over every other code) | a file gave 4 (`validate` could not load it, `audit` could not read it) and none gave 3 or 2 | a file gave 5 (`audit` or `validate` with an `-o` that exists) and none gave 3, 2 or 4 | a file gave 6 (`validate`) and none gave 3, 2, 4 or 5 | not used by these commands (a 7 would be reported if one came) |
 
 What the codes mean, across the table:
 
+- **Several files at once:** the pre-commit wrapper runs the command for each file and returns the code that comes first in the precedence 3, 2, 4, 5, 6, 7, 1, 0, not the numeric maximum. Before 0.6.0 a run with a 4 and a 5 gave 5; it now gives 4.
 - **0** is success everywhere. It also means "not a finding" for `audit`, `template check` and `template drift` below `--fail-on`, and `--fail-on never` makes it the answer to any finding.
 - **1** means a verdict that is not clean: `style check` problems, a dry run that finds what `--write` would refuse and then exit 5 (`sheet copy`, `dashboard copy`, `library import`, `style import`, `style apply`: a clash, a `--strict` refusal, nothing copyable, entries that cannot be imported, a format that would be kept), a finding at `--fail-on` (`audit`, `template check`, `template drift`), and "the two files differ" (`diff-xml`).
 - **2** means a usage error, in every command: an unknown option, a missing argument, a bad choice, the `ap.error` checks (such as `-o` without `--write`), a wrong output extension, a malformed `--param`/`--token`/`--column`, an unknown rule id, an unknown `sanitize --keep`, `rename --cutoff` outside 0..1. Nothing else uses 2.
@@ -105,7 +106,7 @@ Notes from `--help`:
 - `template update` takes `--old` (the revision the workbook was made from, when its answers do not keep it), `--data`, `--sheet`, `--mapping`, `--allow-missing` and `--token`.
 - `template apply-folder` also takes `--pattern`, `--answers`, `--profile`, `--mapping`, `-p`, `--sheet`, `--on-error {skip,stop}`, `--workers` and `--overwrite`. Without `-o` the workbooks and `summary.csv` go to `DIR/out`. It exits 0 when every file was written, 7 when some file was skipped or failed (also with `--on-error stop` after something was written), 4 for an error before the run and 5 when the summary exists.
 - `template drift TEMPLATE_OR_ANSWERS GLOB_OR_FOLDER` exits like `template check` (rules D001 to D011, see [templates.md](templates.md)).
-- `template check` exits 0 (nothing at `--fail-on`), 1 (a finding at `--fail-on`), 2 (the template cannot be read or an option is wrong) or 3 (a rule crashed). The other subcommands exit 0, 4 (invalid input, missing file, bad zip or JSON), 5 (output exists or is an input) or 2 (usage error); see [Exit codes](#exit-codes).
+- `template check` exits 0 (nothing at `--fail-on`), 1 (a finding at `--fail-on`), 2 (an option is wrong), 3 (a rule crashed) or 4 (the template cannot be read). The other subcommands exit 0, 4 (invalid input, missing file, bad zip or JSON), 5 (output exists or is an input) or 2 (usage error); see [Exit codes](#exit-codes).
 - `.xlsx` and `.xlsm` input needs `pip install "py-tbparse[excel]"`.
 
 ## Audit and data dictionary
