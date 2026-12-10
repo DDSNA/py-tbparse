@@ -16,5 +16,6 @@ recursive-include tests/fixtures/public *
 recursive-include tests/fixtures/templates *
 recursive-include tests/fixtures/library *
 recursive-include tests/fixtures/style *
+recursive-include tests/fixtures/usage *
 include docs/demo/coffee-shop.twb
 recursive-include tests/fixtures/snapshots *

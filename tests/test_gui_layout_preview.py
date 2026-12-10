@@ -853,7 +853,7 @@ def test_cards_mode_closes_the_panel_and_going_back_does_not_reopen_it(wide):
     _pick(wide, "Grid")
     wide.get_by_role("button", name="Cards").click()
     wide.wait_for_function("() => document.getElementById('layoutPanel').hidden", timeout=5_000)
-    wide.get_by_role("button", name="Table").click()
+    wide.get_by_role("button", name="Table", exact=True).click()
     wide.wait_for_selector("#tableWrap tbody tr[data-pos]")
     wide.wait_for_timeout(300)
     assert wide.locator("#layoutPanel").is_hidden()
