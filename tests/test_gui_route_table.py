@@ -60,13 +60,13 @@ def call(addr, method, path, host=None, origin="same", body=b""):
     return r.status, raw
 
 
-def test_tables_are_empty_on_import():
+def test_tables_hold_only_the_real_routes_on_import():
     import subprocess
     import sys
     out = subprocess.run(
-        [sys.executable, "-c", "from py_tbparse import webgui as w; print(len(w._GET_ROUTES), len(w._POST_ROUTES))"],
+        [sys.executable, "-c", "from py_tbparse import webgui as w; print(sorted(w._GET_ROUTES), sorted(w._POST_ROUTES))"],
         capture_output=True, text=True, check=True).stdout
-    assert out.split() == ["0", "0"]
+    assert out.strip() == "['/export.zip', '/export/info'] []"   # the Export page's two routes; no test route leaks in
 
 
 @pytest.mark.parametrize("method", ["GET", "POST"])

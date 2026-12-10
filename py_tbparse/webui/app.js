@@ -4,7 +4,7 @@ const statusEl = $('status');
 // Sidebar grouping. Tables missing here (new ones added to _tables.py)
 // still show up, under "Other", so the registry stays the source of truth.
 const GROUPS = [
-  ['Workbook', ['overview', 'audit', 'libraries', 'styles', 'copy', 'published-refs']],
+  ['Workbook', ['overview', 'audit', 'libraries', 'styles', 'copy', 'export', 'published-refs']],
   ['Data', ['datasources', 'parameters', 'fields', 'raw-fields', 'calculated-fields', 'field-usage', 'field-usage-summary', 'missing-references', 'field-renames']],
   ['Data model', ['relationships', 'joins', 'relations', 'inferred-relationships', 'graph']],
   ['Dashboards', ['dashboards', 'dashboard-sheets']],
@@ -35,6 +35,7 @@ const INFO = {
   'libraries': ['Libraries', 'Export calculated fields and parameters as a library file, or add a library file to this workbook.'],
   'styles': ['Styles', 'Colour palettes in this workbook: check them, export them, or add palettes from a file. Palettes never recolour a mark.'],
   'copy': ['Slice and copy', 'Keep only some dashboards of this workbook, or copy some of its sheets into another workbook. You get a new file to download.'],
+  'export': ['Export', 'Download this workbook\u2019s tables, data dictionary and audit findings as one zip file.'],
   'graph': ['Relationship graph', 'Joins and relationships as Graphviz DOT.'],
 };
 
@@ -127,7 +128,7 @@ async function fetchJSON(url, opts) {
 
 function titleOf(name) { return (INFO[name] || [name])[0]; }
 
-function allTables() { return (window.TABLE_NAMES || []).concat(['audit', 'libraries', 'styles', 'copy', 'graph']); }
+function allTables() { return (window.TABLE_NAMES || []).concat(['audit', 'libraries', 'styles', 'copy', 'export', 'graph']); }
 
 function el(tag, cls, text) {
   const node = document.createElement(tag);
@@ -166,7 +167,7 @@ function populateTables() {
       item.dataset.table = name;
       item.appendChild(el('span', '', titleOf(name)));
       // The overview is always one row and the graph is not a table.
-      if (name !== 'overview' && name !== 'graph' && name !== 'audit' && name !== 'libraries' && name !== 'styles' && name !== 'copy') {
+      if (name !== 'overview' && name !== 'graph' && name !== 'audit' && name !== 'libraries' && name !== 'styles' && name !== 'copy' && name !== 'export') {
         const count = el('span', 'count');
         count.dataset.countFor = name;
         item.appendChild(count);
@@ -290,6 +291,8 @@ async function openWorkbook(label, request) {
     LibrariesView.reset();
     StylesView.reset();
     CopyView.reset();
+    ExportView.reset();
+    $('exportTop').hidden = false;
     DashCards.reset();
     const dsSel = $('renameDs');
     dsSel.innerHTML = '<option value="">(all datasources)</option>';
@@ -365,7 +368,8 @@ async function showTable() {
   const isLibraries = name === 'libraries';
   const isStyles = name === 'styles';
   const isCopy = name === 'copy';
-  const isAudit = name === 'audit' || isLibraries || isStyles || isCopy;
+  const isExport = name === 'export';
+  const isAudit = name === 'audit' || isLibraries || isStyles || isCopy || isExport;
   $('exportLink').hidden = isAudit;
   $('viewTitle').textContent = titleOf(name);
   $('viewDesc').textContent = (INFO[name] || ['', ''])[1];
@@ -395,6 +399,15 @@ async function showTable() {
     if ($('tableWrap').querySelector('.skeleton')) $('tableWrap').innerHTML = '';
     fail(e);
   };
+
+  if (isExport) {
+    $('meta').textContent = 'Reading the workbook ...';
+    await ExportView.render();
+    clearTimeout(loadingTimer);
+    if (req !== state.req) return;
+    finishView(fresh, $('tableWrap'), 'Showing the export page');
+    return;
+  }
 
   if (isCopy) {
     $('meta').textContent = 'Reading the dashboards and sheets ...';
@@ -1525,7 +1538,7 @@ function renderChips() {
   const v = viewFor(state.table);
   box.replaceChildren();
   const live = liveFilters(v);
-  if (!live.length || state.table === 'overview' || state.table === 'graph' || state.table === 'audit' || state.table === 'libraries' || state.table === 'styles' || state.table === 'copy') { box.hidden = true; return; }
+  if (!live.length || state.table === 'overview' || state.table === 'graph' || state.table === 'audit' || state.table === 'libraries' || state.table === 'styles' || state.table === 'copy' || state.table === 'export') { box.hidden = true; return; }
   live.forEach((f) => {
     const chip = el('button', 'chip');
     chip.type = 'button';
@@ -1597,6 +1610,13 @@ function setTemplatesMode(on) {
 }
 $('tplBtn').addEventListener('click', () => setTemplatesMode(!tplOpen));
 $('tplBack').addEventListener('click', () => setTemplatesMode(false));
+// The second way in to the Export page (the sidebar has the first): a button in the top bar, shown once a workbook is open.
+$('exportTop').addEventListener('click', () => {
+  if (!state.loaded) return;
+  if (tplOpen) setTemplatesMode(false);
+  selectTable('export');
+  $('main').focus();
+});
 
 // Drop a file anywhere. The overlay only shows for drags that carry files, and a counter copes with
 // dragenter/dragleave firing for every child element on the way.
@@ -1733,6 +1753,7 @@ StylesView.init({$: $, el: el, setStatus: setStatus, fetchJSON: fetchJSON, fail:
 DashCards.init({$: $, el: el, fetchJSON: fetchJSON, fail: fail, plural: plural, open: openDashboardSheets});
 LayoutPanel.init({el: el, plural: plural, open: openDashboardSheets, copy: copyText});
 CopyView.init({$: $, el: el, setStatus: setStatus, fetchJSON: fetchJSON, fail: fail, plural: plural, labelCells: labelCells});
+ExportView.init({$: $, el: el, setStatus: setStatus, fetchJSON: fetchJSON, fail: fail, plural: plural});
 TemplatesView.init({$: $, el: el, setStatus: setStatus, fetchJSON: fetchJSON, fail: fail, plural: plural});
 if (location.hash === '#templates') setTemplatesMode(true);
 if (window.SERVER_MODE) {
