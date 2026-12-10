@@ -7,12 +7,14 @@ Part of [py-tbparse](https://github.com/DDSNA/py-tbparse). For the CI output for
 | Event | Workflow | What runs |
 |---|---|---|
 | PR with code changes | `ci.yml` | `test` on ubuntu 3.9, ubuntu 3.13, windows 3.13, macOS 3.12; `gui`; `js-unit`; `docker`; `build`; `ci-ok` |
-| Push to `main`, `master`, `hotfix/**` | `ci.yml` | the same jobs, with `test` on all 20 combinations (ubuntu, macOS, windows, ubuntu-arm times 3.9 to 3.13) |
+| Push to `main`, `master`, `hotfix/**` | `ci.yml` | the same jobs, with `test` on 7 combinations (ubuntu, macOS and windows at 3.9 and 3.13, plus ubuntu-arm 3.12) |
 | PR that changes only `*.md` or `docs/**/*.png` | `ci-docs-only.yml` | `files`, `doc-tests` (the tests that read Markdown), `ci-ok` |
 | Release published | `release.yml` | CI check on the tagged commit, tag/version check, tests (ubuntu 3.12), build, publish to PyPI |
 | Release published | `docker-publish.yml` | image build, smoke test, GHCR publish (does not check CI) |
 
-A PR does not run the whole matrix, so a failure that only shows on, say, macOS 3.10 can still first appear on `main`. The PR set has one run per system to catch the common case.
+Neither runs every Python version on every system, so a failure that only shows on, say, macOS 3.11 can reach `main` unseen. The PR set has one run per system to catch the common case.
+
+A newer push to a PR branch cancels the older, superseded `ci.yml` run of that PR (`concurrency` in `ci.yml`). Push runs on `main`, `master` and `hotfix/**` are never cancelled, so the green push run that `release.yml` looks for always completes. A cancelled run leaves its `ci-ok` red only on the old commit; the new head gets its own run.
 
 ## Things that are easy to get wrong
 
