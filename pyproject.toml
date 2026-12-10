@@ -55,4 +55,5 @@ py_tbparse = ["py.typed", "webui/*"]
 testpaths = ["tests"]
 markers = [
     "corpus: needs the downloaded workbook corpus (python scripts/fetch_corpus.py); run with pytest -m corpus",
+    "slow: slower tests (large synthetic tables); deselect with -m 'not slow'",
 ]
