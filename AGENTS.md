@@ -150,8 +150,8 @@ catches packaging bugs (missing files, wrong entry points) that an
 editable install won't.
 
 CI (`.github/workflows/ci.yml`) does not run the full 3.9-3.13 matrix on every push and PR. A **PR** runs `test` on
-ubuntu 3.9, ubuntu 3.13, windows 3.13 and macOS 3.12; a **push to `main`, `master` or `hotfix/**`** runs all 20
-combinations (ubuntu, macOS, windows, ubuntu-arm times 3.9 to 3.13). Both run the browser GUI tests in real Chromium
+ubuntu 3.9, ubuntu 3.13, windows 3.13 and macOS 3.12; a **push to `main`, `master` or `hotfix/**`** runs 7
+combinations (ubuntu, macOS and windows at 3.9 and 3.13, plus ubuntu-arm 3.12). Both run the browser GUI tests in real Chromium
 (`gui`), `js-unit`, `docker`, and build+check the distribution (`build`). `build` depends on both `test` and `gui`
 — don't drop `gui` from `build`'s `needs`, or a broken-page build can
 succeed and publish an artifact while the one job that would have caught

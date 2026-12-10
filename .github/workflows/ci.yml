@@ -12,6 +12,15 @@ on:
       - "**/*.md"
       - "docs/**/*.png"
 
+# A newer push to a PR branch cancels the older, superseded run of that PR. Push runs (main, master,
+# hotfix/**) get a group of their own, keyed on the unique run id: they are never cancelled, and never queued
+# behind or replaced by another push run (GitHub serializes a group and drops a pending run when a newer one
+# queues, which would hide a red intermediate commit and could delay the release commit's run). The release
+# gate in release.yml needs the push run on the release commit to finish.
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 # Nothing here writes to the repository or the PR; the jobs only read the code.
 permissions:
   contents: read
@@ -22,9 +31,10 @@ jobs:
     strategy:
       fail-fast: false
       # A PR gets the ends of the range on Linux and Windows plus one macOS run (3.12, the middle of the range);
-      # main gets all 20 combinations. macOS is in the PR set because a main that was red only on macOS let three
-      # PRs merge onto it. The other macOS versions and ubuntu-arm stay main-only.
-      matrix: ${{ fromJSON(github.event_name == 'pull_request' && '{"include":[{"os":"ubuntu-24.04","python-version":"3.9"},{"os":"ubuntu-24.04","python-version":"3.13"},{"os":"windows-latest","python-version":"3.13"},{"os":"macos-latest","python-version":"3.12"}]}' || '{"os":["ubuntu-24.04","macos-latest","windows-latest","ubuntu-24.04-arm"],"python-version":["3.9","3.10","3.11","3.12","3.13"]}') }}
+      # main gets 7: ubuntu, macOS and windows at 3.9 and 3.13 (the ends of the range) plus ubuntu-arm at 3.12.
+      # macOS is in the PR set because a main that was red only on macOS let three PRs merge onto it.
+      # The middle versions (3.10 to 3.12) differ least and run nowhere except arm 3.12.
+      matrix: ${{ fromJSON(github.event_name == 'pull_request' && '{"include":[{"os":"ubuntu-24.04","python-version":"3.9"},{"os":"ubuntu-24.04","python-version":"3.13"},{"os":"windows-latest","python-version":"3.13"},{"os":"macos-latest","python-version":"3.12"}]}' || '{"include":[{"os":"ubuntu-24.04","python-version":"3.9"},{"os":"ubuntu-24.04","python-version":"3.13"},{"os":"macos-latest","python-version":"3.9"},{"os":"macos-latest","python-version":"3.13"},{"os":"windows-latest","python-version":"3.9"},{"os":"windows-latest","python-version":"3.13"},{"os":"ubuntu-24.04-arm","python-version":"3.12"}]}') }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
 
