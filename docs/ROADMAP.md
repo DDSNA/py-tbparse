@@ -118,6 +118,8 @@ Every planned writer change (B3 to B6) adds rows to the check list; none of them
 | WP4b part 2: Oracle, Spark, Mongo, published data sources | blocked: no samples; refused without `--experimental` | [template-next-plan.md](template-next-plan.md) 4.4 |
 | WP13 localisation, WP15 compatibility report, rest of WP16 scaffolds, WP17d/f unions | not started; no card, no owner decision to start | [template-roadmap-plan.md](template-roadmap-plan.md) 4b |
 | Token scope: sheet and dashboard names, parameter captions, default filter values | parked, "not now" (owner 2026-11-20) | [next-steps.md](next-steps.md) section 4 |
+| Complete export of a loaded workbook: `py-tbparse export WORKBOOK -o FOLDER` (and a zip download in the GUI) writing every table as CSV, the data dictionary, the audit as JSON and a manifest; refuses an existing folder | planned for 0.6.0 (owner 2026-12-10: "the next version"); not started, no spec yet. Today the pieces exist separately: `docs`/`dictionary`, `audit --format`, one table at a time with `--format csv\|json`, `library export`, `style export`. | [cli.md](cli.md) |
+| Agent and MCP friendliness: `--format json` on every command, a JSON error object, schemas, `commands --json`, `llms.txt`, then an optional `py-tbparse[mcp]` read-only stdio server | parked, no commitment (owner 2026-12-10); nine open questions in the research report | research report of 2026-12-10 (agents' notes folder, not in the repo) |
 
 ## Old work-package numbers, board cards and issues
 
