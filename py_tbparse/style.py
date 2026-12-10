@@ -30,6 +30,7 @@ import pandas as pd
 from lxml import etree
 
 from .errors import InputError, OutputRefusedError, RefusedError, UsageError
+from . import _output
 from . import templates as _templates
 from .dashboards import zone_kind
 from ._xml import PathLike, PyTbparseError, parse_bytes, parse_file
@@ -325,10 +326,7 @@ def _check_style(style) -> dict:
 def _open_new(path: Path, data: bytes, overwrite: bool) -> None:
     if path.exists() and path.name.lower() == "preferences.tps":
         raise OutputRefusedError(f"refusing to write over {path}: write a new file and copy it into place yourself")
-    if path.exists() and not overwrite:
-        raise OutputRefusedError(f"refusing to overwrite existing file: {path}")
-    with open(path, "wb" if overwrite else "xb") as fh:      # "xb" refuses a file created since the check
-        fh.write(data)
+    _output.write_new(path, data, overwrite)     # refuses an existing file; overwrite is atomic
 
 
 def save_style(style: dict, path: Union[str, os.PathLike], overwrite: bool = False) -> str:
@@ -341,12 +339,7 @@ def save_style(style: dict, path: Union[str, os.PathLike], overwrite: bool = Fal
 
 def _is_same_file(out: Path, source: Path) -> bool:
     """Whether `out` is the input: the same path, or (when `out` exists) the same file, e.g. a hard link."""
-    if out.exists():
-        try:
-            return os.path.samefile(out, source)
-        except OSError:
-            pass
-    return out.resolve() == source.resolve()
+    return _output.is_same_file(out, source)
 
 
 def load_style(path: Union[str, os.PathLike]) -> dict:

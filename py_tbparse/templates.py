@@ -38,6 +38,7 @@ from lxml import etree
 
 from .errors import InputError, OutputRefusedError, UsageError
 from ._clean import is_missing
+from ._output import write_new as _output_write_new
 from ._xml import PathLike, PyTbparseError, check_package, parse_file, read_member
 from .parser import TwbParser
 from .rename import _match_key, _words
@@ -306,10 +307,7 @@ def _is_data_member(name: str) -> bool:
 
 
 def _write_new(path: Path, data: bytes, overwrite: bool) -> None:
-    if path.exists() and not overwrite:
-        raise OutputRefusedError(f"refusing to overwrite existing file: {path}")
-    with open(path, "wb" if overwrite else "xb") as fh:
-        fh.write(data)
+    _output_write_new(path, data, overwrite)
 
 
 def _package(parser: TwbParser, twb: bytes, extra: dict[str, bytes], keep_data: bool,
