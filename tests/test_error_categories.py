@@ -46,8 +46,9 @@ def test_no_plain_value_error_outside_the_allow_list():
             if isinstance(node, ast.Raise) and isinstance(node.exc, ast.Call) \
                     and getattr(node.exc.func, "id", None) == "ValueError":
                 found[path.name] += 1
-    # programmer errors only: a rule registered twice, a scope name in code, a heading level, a table row width
-    assert dict(found) == {"findings.py": 2, "docgen.py": 2}
+    # none left: the four former programmer errors (a rule registered twice, a scope name in code, a heading level,
+    # a table row width) are UsageError, a ValueError subclass, so `except ValueError` keeps working
+    assert dict(found) == {}
 
 
 def test_usage_examples(tmp_path):

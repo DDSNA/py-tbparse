@@ -37,7 +37,7 @@ import pandas as pd
 from . import __version__, template_gui
 from ._tables import TABLE_NAMES, TABLE_SPECS
 from ._xml import PyTbparseError
-from .errors import InputError, RefusedError, UsageError, http_status_for
+from .errors import ExitCode, InputError, RefusedError, UsageError, http_status_for
 from .dashboards import _dashboard_xpath, dashboard_targets, dashboard_zone_labels
 from .docgen import workbook_markdown
 from .findings import SEVERITY, exceeds, rules as _audit_rules, format_findings, summary as findings_summary
@@ -934,7 +934,7 @@ def _audit_answer(qs: dict) -> dict:
     except ValueError:
         raise UsageError("offset and limit must be whole numbers")
     page = shown.iloc[offset:offset + limit]
-    exit_code = 3 if crashed else (1 if exceeds(found, "error") else 0)
+    exit_code = int(ExitCode.CRASH if crashed else (ExitCode.FINDING if exceeds(found, "error") else ExitCode.OK))
     return {
         "rules": [{"id": r.id, "severity": r.severity, "title": r.title, "count": by_rule.get(r.id, 0),
                    "skipped": r.id in skip} for r in _audit_rules(_AUDIT_SCOPE)],
@@ -2742,7 +2742,7 @@ def main(argv=None) -> int:
     for line in warning:
         print(line, file=sys.stderr)
     if not start:
-        return 2
+        return int(ExitCode.USAGE)
 
     _CONFIG.update(
         server_mode=args.server_mode,
@@ -2781,7 +2781,7 @@ def main(argv=None) -> int:
         pass
     finally:
         server.server_close()
-    return 0
+    return int(ExitCode.OK)
 
 
 if __name__ == "__main__":

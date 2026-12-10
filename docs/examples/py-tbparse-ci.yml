@@ -22,7 +22,8 @@ jobs:
       - run: pip install py-tbparse
 
       # 1. Annotations on the pull request: one line per finding.
-      #    The step fails (exit 1) when a workbook has an error finding.
+      #    The step fails when a workbook has an error finding (audit exits 1) or a broken
+      #    relationship (validate exits 6); the loop keeps the code of the last failing command.
       - name: Audit workbooks
         shell: bash
         run: |

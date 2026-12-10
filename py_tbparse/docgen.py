@@ -16,6 +16,7 @@ import os
 import re
 from typing import Iterable, Optional, Sequence
 
+from .errors import UsageError
 from .templates import Template, _connections, safe_connection
 from .dashboards import dashboard_targets
 
@@ -72,7 +73,7 @@ def inline_code(value) -> str:
 
 def heading(level: int, text: str) -> str:
     if not 1 <= level <= 6:
-        raise ValueError(f"heading level must be 1 to 6, got {level}")
+        raise UsageError(f"heading level must be 1 to 6, got {level}")
     return f"{'#' * level} {_plain(text).replace(chr(10), ' ')}"
 
 
@@ -100,7 +101,7 @@ def md_table(headers: Sequence[str], rows: Iterable[Sequence]) -> str:
     for row in rows:
         row = list(row)
         if len(row) != len(headers):
-            raise ValueError(f"row has {len(row)} cells, the table has {len(headers)} columns")
+            raise UsageError(f"row has {len(row)} cells, the table has {len(headers)} columns")
         lines.append("| " + " | ".join(_cell(c) for c in row) + " |")
     return "\n".join(lines)
 
