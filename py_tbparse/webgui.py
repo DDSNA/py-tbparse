@@ -697,6 +697,7 @@ _ASSETS = {
     "copy.js": "text/javascript; charset=utf-8",
     "cards.js": "text/javascript; charset=utf-8",
     "layout.js": "text/javascript; charset=utf-8",
+    "export.js": "text/javascript; charset=utf-8",
 }
 
 
@@ -2649,6 +2650,124 @@ class Handler(BaseHTTPRequestHandler):
             return
 
         self._send_json(_open_response(parser, path))
+
+
+# ---- Export of the open workbook as one zip (GET /export.zip, GET /export/info) ----
+# GET, not POST: the route takes no body, only flags in the query. It goes through the Host check like every
+# route, and a browser that says the request is cross-site (Sec-Fetch-Site), or sends a foreign Origin, is refused (no header at all, as from curl, is allowed); the zip is read by the
+# page that asked, never by another site. A POST route would need the shared body guards of the older POST chain
+# (Content-Type, Content-Length, MAX_JSON_BYTES, the server-mode path refusal) and would gain nothing.
+# One export runs at a time: a second request gets 409 at once. The zip is built into a real temporary file (not
+# a SpooledTemporaryFile, which zipfile does not take reliably on 3.9), streamed to the client in chunks and
+# deleted when the answer is over, so memory does not grow with the workbook. Nothing is stored.
+
+_EXPORT_LOCK = threading.Lock()
+_EXPORT_CHUNK = 64 * 1024
+_EXPORT_ABSOLUTE_PATH = re.compile(r"(?:[A-Za-z]:[\\/]|(?<![\w.])/)[^\s'\"<>|]*")
+
+
+def _export_scrub(message: str) -> str:
+    """An error message with every path removed, for an export answer. The open workbook's path and the temp
+    root go by exact match, the rest by shape (the export makes its own temp folder, and a library may spell a
+    path in a way no exact swap matches), so a 5xx never carries a path of the server."""
+    for path in (_STATE["path"], tempfile.gettempdir()):
+        if path:
+            for form in sorted(_path_forms(str(path)), key=len, reverse=True):
+                message = message.replace(form, "(path)")
+    return _EXPORT_ABSOLUTE_PATH.sub("(path)", message)
+
+
+def _export_flag(qs: dict, name: str) -> bool:
+    return (qs.get(name) or [""])[0].lower() in ("1", "true", "yes", "on")
+
+
+def _export_name(parser) -> str:
+    return os.path.basename(str(_STATE["path"] or "").replace("\\", "/")) or "workbook"
+
+
+def build_export_file(parser, sanitize: bool):
+    """Build the export zip of `parser` into a new temporary file and return it, open and rewound. The caller
+    closes it, which deletes it. A failure closes and deletes the file before it is raised again."""
+    from .export import ExportOptions, write_export
+
+    fh = tempfile.TemporaryFile(prefix="tbparse-export-")
+    try:
+        write_export(parser, fh, ExportOptions(sanitize=sanitize))
+        fh.flush()
+        fh.seek(0)
+    except BaseException:
+        fh.close()
+        raise
+    return fh
+
+
+def _export_estimate(parser) -> dict:
+    """A rough size for the zip: the rows of every table, a flat part for the text files. Only a guess (the
+    page says "about"); it builds no zip."""
+    rows = 0
+    for spec in TABLE_SPECS.values():
+        rows += len(spec(parser, include_parameters=True))
+    return {"tables": len(TABLE_SPECS), "rows": rows, "approx_bytes": 12_000 + 90 * rows}
+
+
+def _export_info(handler, qs: dict) -> None:
+    parser = _STATE["parser"]
+    if parser is None:
+        handler._send_json({"error": "No workbook loaded"}, 400)
+        return
+    from .export import default_zip_name
+
+    name = _export_name(parser)
+    handler._send_json({"name": name, "zip_name": default_zip_name(name), **_export_estimate(parser)})
+
+
+def _export_zip(handler, qs: dict) -> None:
+    if (handler.headers.get("Sec-Fetch-Site", "").lower() == "cross-site"
+            or not _origin_ok(handler.headers.get("Origin"), handler.headers.get("Host"))):
+        handler._send_json({"error": "cross-origin request rejected"}, 403)   # same answer and helper as the POSTs
+        return
+    parser = _STATE["parser"]
+    if parser is None:
+        handler._send_json({"error": "No workbook loaded"}, 400)
+        return
+    if not _export_flag(qs, "confirm"):
+        handler._send_json({"error": "Confirm that you have read the notice before you download the export."}, 400)
+        return
+    if not _EXPORT_LOCK.acquire(blocking=False):
+        handler._send(409, json.dumps({"error": "Another export is running. Try again in a moment."}),
+                      "application/json; charset=utf-8", {"Retry-After": "5"})
+        return
+    fh = None
+    try:
+        from .export import default_zip_name
+
+        filename = default_zip_name(_export_name(parser))
+        try:
+            fh = build_export_file(parser, _export_flag(qs, "sanitize"))
+        except Exception as e:
+            handler._fail(e, "could not build the export", scrub=_export_scrub)
+            return
+        size = os.fstat(fh.fileno()).st_size
+        handler._answered = True
+        handler.send_response(200)
+        handler.send_header("Content-Type", "application/zip")
+        handler.send_header("Content-Length", str(size))
+        handler.send_header("Content-Disposition", _attachment(filename))
+        handler.send_header("Cache-Control", "no-store")
+        handler.end_headers()
+        while True:
+            chunk = fh.read(_EXPORT_CHUNK)
+            if not chunk:
+                break
+            handler.wfile.write(chunk)
+    finally:
+        if fh is not None:
+            fh.close()
+        _EXPORT_LOCK.release()
+
+
+_GET_ROUTES["/export.zip"] = _export_zip
+_GET_ROUTES["/export/info"] = _export_info
 
 
 def _is_loopback_host(host) -> bool:

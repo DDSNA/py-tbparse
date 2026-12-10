@@ -165,8 +165,8 @@ def test_preload_path_cannot_break_out_of_script_tag(server, wenjie_path, tmp_pa
     # table.js, graph.js, templates.js, rename.js, audit.js, libraries.js, styles.js, copy.js, cards.js, layout.js and app.js: if the path's embedded "</script>" broke out of the inline block, the
     # HTML parser would see (and this would count) another one.
     assert page.count("<script>") == 1
-    assert page.count("<script") == 12
-    assert page.count("</script>") == 12
+    assert page.count("<script") == 13
+    assert page.count("</script>") == 13
     assert '<script src="/static/table.js"></script>' in page
     assert '<script src="/static/graph.js"></script>' in page
     assert '<script src="/static/templates.js"></script>' in page
