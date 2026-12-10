@@ -49,3 +49,37 @@ def test_example_runs(code, monkeypatch):
     monkeypatch.chdir(ROOT)
     with contextlib.redirect_stdout(io.StringIO()):
         exec(compile(code, "docs/api.md", "exec"), {"__name__": "__api_doc__"})
+
+
+# --- Stability section: every public name sits in exactly one tier ---------------------------
+
+def _tier(title):
+    section = re.search(rf"^### {title}\n(.*?)(?=^##)", TEXT, flags=re.M | re.S)
+    assert section, f"no '### {title}' tier in docs/api.md"
+    # The name list is the lines made only of backticked names and commas.
+    lines = [l for l in section.group(1).splitlines() if re.fullmatch(r"(`\w+`,? ?)+", l)]
+    return re.findall(r"`(\w+)`", "\n".join(lines))
+
+
+def test_every_name_is_in_exactly_one_tier():
+    stable, provisional = _tier("Stable core"), _tier("Provisional")
+    public = set(py_tbparse.__all__)
+    in_stable = set(stable) & public
+    in_provisional = set(provisional) & public
+    assert not in_stable & in_provisional, sorted(in_stable & in_provisional)
+    assert in_stable | in_provisional == public, sorted(public - in_stable - in_provisional)
+    assert len(stable) == len(set(stable)) and len(provisional) == len(set(provisional))
+    assert "TwbParser" in in_stable
+
+
+def test_private_tier_is_not_listed_as_public():
+    assert not [n for n in py_tbparse.__all__ if n.startswith("_")]
+    assert "export" not in py_tbparse.__all__
+
+
+def test_error_classes_subclass_pytbparse_error():
+    errors = [n for n in py_tbparse.__all__ if n.endswith("Error")]
+    assert {"UsageError", "InputError", "RefusedError", "IntegrityError", "OutputRefusedError"} <= set(errors)
+    for name in errors:
+        assert issubclass(getattr(py_tbparse, name), py_tbparse.PyTbparseError), name
+    assert issubclass(py_tbparse.OutputRefusedError, FileExistsError)

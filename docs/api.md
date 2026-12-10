@@ -12,6 +12,61 @@ Conventions that hold across the package:
 - Tables are `pandas.DataFrame`s. Findings from `audit`, `check_template`, `validate_workbook` and similar share the columns in `FINDING_COLUMNS` of `py_tbparse.findings`.
 - Nothing here has been opened in Tableau Desktop. Open every written workbook there before you use it ([verify-in-tableau.md](verify-in-tableau.md)).
 
+## Stability
+
+What you can rely on between releases. While the version is 0.x, nothing here is a 1.0 promise, but the tiers
+say how much care a change gets. `tests/test_api_doc.py` checks that every name in `__all__` appears in exactly
+one tier below.
+
+### Stable core
+
+Changed only with a deprecation first (see the rule below), and the column names of the tables count as part of
+the interface. This tier is `TwbParser` and the tables of its `get_*` methods (names and columns), the diff
+functions, the error classes and the exit-code helpers. Every error class below subclasses `PyTbparseError`
+(itself a `ValueError`); `OutputRefusedError` is also a `FileExistsError`. Exit codes follow the table in
+[cli.md](cli.md) (Exit codes); `ExitCode` and `exit_code_for` map errors to them.
+
+`TwbParser`, `diff_tables`, `diff_workbooks`, `PyTbparseError`, `UsageError`, `InputError`, `RefusedError`,
+`OutputRefusedError`, `IntegrityError`, `ExitCode`, `exit_code_for`
+
+### Provisional
+
+Every other name in `__all__` (102 names). Supported and documented, but while the version is 0.x a minor
+release may rename, move or change them, with a note in the release notes.
+
+`LibraryError`, `PruneError`, `SanitizeError`, `ScaffoldError`, `SliceError`, `StyleError`, `Template`,
+`TemplateError`, `apply_field_renames`, `apply_scaffold`, `apply_style`, `apply_template`,
+`apply_template_folder`, `audit`, `broken_sheets`, `build_export`, `build_imported_workbook`, `build_styled`,
+`build_with_palettes`, `check_data`, `check_drift`, `check_style_file`, `check_template`,
+`compare_field_schemas`, `dashboard_sheets`, `diff_template_revisions`, `explain`, `export_library`,
+`export_palettes`, `extract_calculated_fields`, `extract_columns_with_table_source`, `extract_custom_sql`,
+`extract_datasource_details`, `extract_initial_sql`, `extract_joins`, `extract_named_connections`,
+`extract_parameters`, `extract_published_refs`, `extract_raw_fields`, `extract_relations`,
+`extract_relationships`, `extract_style`, `extract_twb_from_twbx`, `field_usage`, `field_usage_summary`,
+`format_findings`, `format_table`, `graph_data`, `import_library`, `import_palettes`,
+`infer_implicit_relationships`, `integrity_check`, `library_table`, `list_dashboards`, `load_answers`,
+`load_library`, `load_mapping`, `load_rename_mapping`, `load_scaffold`, `load_style`, `load_template`,
+`make_scaffold`, `make_style`, `make_template`, `normalised_diff`, `normalize_name`, `palette_problems`,
+`palette_records`, `palettes_from_bytes`, `palettes_table`, `plan_import`, `plan_palette_import`,
+`plan_style`, `prune`, `prune_doc`, `read_data`, `read_many`, `read_palettes`, `resolve_apply`, `run_rules`,
+`sanitize`, `save_library`, `save_scaffold`, `save_style`, `scan_folder`, `slice_doc`, `slice_workbook`,
+`style_warnings`, `suggest_field_renames`, `suggest_mapping`, `suggest_renames`, `template_markdown`,
+`template_update_report`, `to_dot`, `tps_bytes`, `twbx_extract_files`, `twbx_list`, `update_from_answers`,
+`validate_relationships`, `validate_workbook`, `workbook_markdown`, `zone_kind`
+
+### Private
+
+Anything not in `__all__`: names starting with an underscore, and every submodule (`py_tbparse.cli`,
+`py_tbparse.webgui`, `py_tbparse.export` and so on) even when it can be imported. The planned workbook export
+service is internal until the CLI ships it, so it is not listed here and may change at any time.
+
+### Deprecation
+
+When a Stable or Provisional name is going to change or go away, it keeps working for at least one minor version
+and raises a `DeprecationWarning` that names the replacement, when that is feasible. If it is not (for example a
+changed return shape), the release notes say so. Breaking changes to the Stable core are announced the same way
+and wait for a 1.0 or a minor release that lists them under breaking changes.
+
 ## Read a workbook
 
 The class and its tables. More: [cli.md](cli.md) (the same tables on the command line).
