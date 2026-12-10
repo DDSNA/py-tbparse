@@ -4,7 +4,6 @@ import csv
 import hashlib
 import io
 import json
-import shutil
 import sys
 import tempfile
 import tracemalloc
@@ -23,7 +22,35 @@ from py_tbparse._tables import TABLE_SPECS
 from py_tbparse.export import ExportOptions, default_zip_name, write_export
 from py_tbparse.workbook_audit import audit_rule_ids
 
-SAMPLE = Path(__file__).parent / "fixtures" / "export" / "sample.twb"
+SAMPLE_XML = """<?xml version='1.0' encoding='utf-8' ?>
+<workbook version='18.1' xmlns:user='http://www.tableausoftware.com/xml/user'>
+  <datasources>
+    <datasource name='Parameters' hasconnection='false'>
+      <column name='[Rate]' caption='Rate' datatype='real' param-domain-type='range' role='measure'>
+        <calculation class='tableau' formula='0.15' />
+      </column>
+    </datasource>
+    <datasource caption='Verkäufe 売上' name='federated.0abc' inline='true'>
+      <connection class='federated'>
+        <named-connections>
+          <named-connection caption='db-prod.example.com' name='postgres.1xyz'>
+            <connection class='postgres' dbname='SalesDB' port='5432' server='db-prod.example.com' username='alice.smith' schema='dw'/>
+          </named-connection>
+        </named-connections>
+        <relation connection='postgres.1xyz' name='Custom SQL Query' type='text'>SELECT * FROM dw.customers</relation>
+      </connection>
+      <column datatype='real' name='[Amount]' role='measure' type='quantitative'/>
+      <column datatype='string' name='[Région]' role='dimension' type='nominal'/>
+      <column caption='Doppelt' datatype='real' name='[Calculation_1]' role='measure' type='quantitative'>
+        <calculation class='tableau' formula='[Amount] * 2'/>
+      </column>
+    </datasource>
+  </datasources>
+  <worksheets>
+    <worksheet name='Blatt 1'><table><view><datasources><datasource caption='Verkäufe 売上' name='federated.0abc'/></datasources></view></table></worksheet>
+  </worksheets>
+</workbook>
+"""
 WHEN = datetime(2026, 12, 10, 14, 0, 0, tzinfo=timezone.utc)
 OPTS = ExportOptions(generated_at=WHEN)
 
@@ -37,7 +64,7 @@ def _export(path, options=OPTS):
 @pytest.fixture
 def twb(tmp_path):
     p = tmp_path / "Verkäufe 売上.twb"
-    shutil.copy(SAMPLE, p)
+    p.write_text(SAMPLE_XML, encoding="utf-8")
     return p
 
 
@@ -45,7 +72,7 @@ def twb(tmp_path):
 def twbx(tmp_path):
     p = tmp_path / "pack.twbx"
     with zipfile.ZipFile(p, "w") as zf:
-        zf.write(SAMPLE, "Inner.twb")
+        zf.writestr("Inner.twb", SAMPLE_XML)
         zf.writestr("Data/Extracts/x.hyper", b"HYPER-SECRET" * 10)
         zf.writestr("Image/logo.png", b"\x89PNG-not-copied")
     return p
