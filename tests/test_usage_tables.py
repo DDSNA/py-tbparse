@@ -67,6 +67,7 @@ def test_join_two_tables_and_unused_field():
     s = field_usage_summary(doc).set_index("table")
     assert s.loc["Orders", ["fields", "used_fields", "unused_fields", "sheets", "calculations", "affected"]].tolist() \
         == [1, 1, 0, 1, 0, 1]
+    assert list(s.columns[:2]) == ["datasource", "affected"]
     assert s.loc["Customers", ["fields", "used_fields", "unused_fields", "sheets", "affected"]].tolist() \
         == [2, 1, 1, 1, 1]
 
@@ -233,3 +234,20 @@ def test_gui_serves_both_tables_and_lists_the_view(server):
     with urllib.request.urlopen(server + "/static/app.js") as r:
         js = r.read().decode()
     assert "'field-usage-summary'" in js
+
+
+def test_summary_puts_affected_right_after_table_and_escaped_bracket_is_unescaped():
+    assert SUMMARY_COLUMNS[:3] == ["datasource", "table", "affected"]
+    doc = book(rec("[a]", "[We]]ird]"))
+    assert tables(field_usage(doc))["[a]"] == "We]ird"
+    # a plain table name wins over its hex-suffixed copy, whichever record comes first
+    h = "B" * 32
+    doc = book(rec("[a]", f"[Orders_{h}]") + rec("[a]", "[Orders]"))
+    assert tables(field_usage(doc))["[a]"] == "Orders"
+
+
+def test_cli_summary_csv_starts_with_table_then_affected(capsys):
+    assert main([str(DEMO), "field-usage-summary", "-f", "csv"]) == 0
+    assert capsys.readouterr().out.splitlines()[0].startswith("table,affected,fields")
+    assert main([str(DEMO), "field-usage", "-f", "csv"]) == 0
+    assert capsys.readouterr().out.startswith("table,field,caption")

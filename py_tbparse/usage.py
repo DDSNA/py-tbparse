@@ -23,8 +23,8 @@ USAGE_COLUMNS = [
 ]
 
 SUMMARY_COLUMNS = [
-    "datasource", "table", "fields", "used_fields", "unused_fields",
-    "sheets", "calculations", "affected",
+    "datasource", "table", "affected", "fields", "used_fields", "unused_fields",
+    "sheets", "calculations",
 ]
 
 # `[Field]`, `[Parameters].[Parameter 1]`; `]]` escapes a `]` inside a name.
@@ -63,7 +63,7 @@ def _field_tables(ds) -> dict[str, str]:
         if not local or not parent:
             continue
         base = strip_brackets(parent)
-        unhexed = _TRAILING_HEX32.sub("", base)
+        unhexed = _TRAILING_HEX32.sub("", base).replace("]]", "]")   # `]]` escapes a `]` in a name
         (plain if unhexed == base else copies).setdefault(local, set()).add(unhexed)
     out: dict[str, str] = {}
     for local in set(plain) | set(copies):
@@ -223,7 +223,7 @@ def field_usage(parser_or_doc) -> pd.DataFrame:
 def field_usage_summary(parser_or_doc) -> pd.DataFrame:
     """One row per (datasource, source table) of the physical fields: how much of the table the workbook uses.
 
-    Returns `datasource, table, fields, used_fields, unused_fields, sheets, calculations, affected`.
+    Returns `datasource, table, affected, fields, used_fields, unused_fields, sheets, calculations`.
     `sheets` and `calculations` are the numbers of distinct worksheets and calculations that use any field of
     the table (directly or through other calculations, as in `field_usage`), and `affected` is their sum: what
     removing the table would touch. It sees only what `field_usage` sees, so a field used only by a dashboard
