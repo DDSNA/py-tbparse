@@ -88,7 +88,10 @@ def open_new(path: PathLike, overwrite: bool = False, *, inputs: Iterable[PathLi
             shutil.copymode(target, tmp)
         except OSError:
             pass
-        os.replace(tmp, target)              # on Windows a file held open elsewhere raises PermissionError
+        try:
+            os.replace(tmp, target)          # on Windows a file held open elsewhere raises PermissionError
+        except OSError as exc:               # name the output (a directory, a locked file), not the temp file
+            raise type(exc)(exc.errno, exc.strerror, str(p)) from None
     except BaseException:
         _remove(tmp)
         raise

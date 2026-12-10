@@ -20,7 +20,6 @@ from typing import Optional, Union
 
 import pandas as pd
 
-from . import _output
 from .errors import OutputRefusedError
 from ._xml import PathLike
 from .templates import (
@@ -434,7 +433,7 @@ def update_from_answers(
         src = Path(str(workbook))
         output_path = str(src.with_name(f"{src.stem}_r{new.revision}.twbx")) if src.suffix.lower() == ".twbx" \
             else default_output_path(new, plan.data)
-    if not isinstance(workbook, dict) and _output.is_same_file(output_path, str(workbook)):
+    if not isinstance(workbook, dict) and Path(output_path).resolve() == Path(str(workbook)).resolve():
         raise OutputRefusedError(f"refusing to overwrite an input: {output_path}")
     out = apply_template(new, plan.data, mapping=plan.mapping, params=plan.params, output_path=output_path,
                          datasource=plan.entry["name"], allow_missing=allow_missing, overwrite=overwrite,

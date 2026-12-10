@@ -168,9 +168,8 @@ def save_scaffold(scaffold: dict, path: Union[str, os.PathLike], overwrite: bool
     out = Path(path)
     if out.exists() and not overwrite:
         raise OutputRefusedError(f"refusing to overwrite existing file: {out}")
-    with open(out, "w" if overwrite else "x", encoding="utf-8") as fh:
-        json.dump(scaffold, fh, indent=2, ensure_ascii=False)
-        fh.write("\n")
+    text = json.dumps(scaffold, indent=2, ensure_ascii=False) + "\n"
+    _output.write_new(out, text.replace("\n", os.linesep).encode("utf-8"), overwrite)   # text mode used to do this
     return str(out)
 
 

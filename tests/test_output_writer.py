@@ -301,3 +301,28 @@ def test_missing_folder_error_names_the_output(tmp_path):
             write_new(out, b"x", overwrite)
         msg = str(e.value).replace("\\\\", "\\")     # Windows shows the path repr-escaped
         assert out.name in msg and out.parent.name in msg and ".tmp" not in msg
+
+
+def test_overwrite_onto_a_directory_names_the_output(tmp_path):
+    out = tmp_path / "out.twb"
+    out.mkdir()
+    with pytest.raises(OSError) as e:
+        write_new(out, b"x", overwrite=True)
+    msg = str(e.value).replace("\\\\", "\\")
+    assert out.name in msg and ".tmp" not in msg
+    assert out.is_dir() and _leftovers(tmp_path, {"out.twb"}) == []
+
+
+@pytest.mark.skipif(win, reason="hard links of an open workbook differ on Windows")
+def test_rename_api_refuses_hardlinked_output_with_overwrite(tmp_path):
+    import shutil
+    from py_tbparse import TwbParser
+    from py_tbparse.rename import apply_field_renames
+    src = tmp_path / "in.twb"
+    shutil.copy(Path(__file__).parent / "fixtures" / "test_for_wenjie.twb", src)
+    link = tmp_path / "link.twb"
+    os.link(src, link)
+    before = src.read_bytes()
+    with pytest.raises(OutputRefusedError):
+        apply_field_renames(TwbParser(str(src)), None, str(link), overwrite=True)
+    assert src.read_bytes() == before
