@@ -5,7 +5,7 @@ const statusEl = $('status');
 // still show up, under "Other", so the registry stays the source of truth.
 const GROUPS = [
   ['Workbook', ['overview', 'audit', 'libraries', 'styles', 'copy', 'published-refs']],
-  ['Data', ['datasources', 'parameters', 'fields', 'raw-fields', 'calculated-fields', 'field-usage', 'missing-references', 'field-renames']],
+  ['Data', ['datasources', 'parameters', 'fields', 'raw-fields', 'calculated-fields', 'field-usage', 'field-usage-summary', 'missing-references', 'field-renames']],
   ['Data model', ['relationships', 'joins', 'relations', 'inferred-relationships', 'graph']],
   ['Dashboards', ['dashboards', 'dashboard-sheets']],
   ['SQL', ['custom-sql', 'initial-sql']],
@@ -19,6 +19,7 @@ const INFO = {
   'raw-fields': ['Raw fields', 'Columns that come straight from the source.'],
   'calculated-fields': ['Calculated fields', 'Calculations and their formulas.'],
   'field-usage': ['Field usage', 'Which worksheets, dashboards and calculations use each field.'],
+  'field-usage-summary': ['Field usage by table', 'One row per source table: its fields, how many are used, and the sheets and calculations that would be affected if it were removed.'],
   'missing-references': ['Missing references', 'Calculations that name a field the workbook does not have.'],
   'field-renames': ['Field renames', 'Suggested clean names. Create a copy of the workbook with them applied.'],
   'joins': ['Joins', 'Join clauses from the physical layer.'],

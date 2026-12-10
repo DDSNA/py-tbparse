@@ -27,7 +27,8 @@ The class and its tables. More: [cli.md](cli.md) (the same tables on the command
 - `extract_initial_sql`: initial SQL.
 - `extract_published_refs`: references to published datasources.
 - `extract_relations`: the relations (tables, joins) of every datasource.
-- `field_usage`: for every field, which worksheets, dashboards and calculations use it.
+- `field_usage`: for every field, which worksheets, dashboards and calculations use it, and for a physical field the source `table` it comes from (empty for calculations, groups, parameters and whenever the workbook names no single table).
+- `field_usage_summary`: one row per (datasource, table) with `affected`, `fields`, `used_fields`, `unused_fields`, `sheets` and `calculations` (`affected` comes first so it stays in view; it is the distinct sheets plus distinct calculations that use any field of the table, summed; blind to dashboard actions, parameter lists, published datasources and other workbooks).
 - `workbook_markdown`: the data dictionary of a workbook as a Markdown string ([audit.md](audit.md)).
 
 ## Joins, relationships and the graph
