@@ -164,6 +164,14 @@ def _apply_one(job: dict) -> dict:
     return row
 
 
+class BatchStopped(TemplateError):
+    """``on_error="stop"`` met a file that was not written. ``written`` is how many files were written before it."""
+
+    def __init__(self, message: str, written: int = 0):
+        super().__init__(message)
+        self.written = written
+
+
 def apply_template_folder(
     template: Union[Template, PathLike],
     directory: PathLike,
@@ -251,7 +259,8 @@ def apply_template_folder(
                 rows += results
                 if summary is not None:
                     pd.DataFrame(rows, columns=SUMMARY_COLUMNS).to_csv(summary, index=False)
-                raise TemplateError(f"{result['input']}: {result['error']}")
+                raise BatchStopped(f"{result['input']}: {result['error']}",
+                                   written=sum(1 for r in results if r["status"] == "ok"))
     rows += results
     table = pd.DataFrame(rows, columns=SUMMARY_COLUMNS)
     if summary is not None:

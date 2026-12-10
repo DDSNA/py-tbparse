@@ -126,7 +126,9 @@ def cases(tmp_path, monkeypatch):
         ("template apply-folder TEMPLATE DIR", ["template", "apply-folder", TEMPLATE, missing], 4),
         ("library export", ["library", "show", str(lib_json)], 0),
         ("library export", ["library", "show", str(tmp_path / "none.json")], 4),
-        ("library import", ["library", "import", str(LIB / "target.twb"), str(lib_json)], 5),
+        ("library import", ["library", "import", str(LIB / "target.twb"), str(lib_json), "--write",
+                            "-o", str(tmp_path / "lc.twb")], 5),
+        ("library import", ["library", "import", str(LIB / "target.twb"), str(lib_json)], 1),   # dry run, same clash
         ("library import", ["library", "import", str(lib_target), str(lib_json), "--on-clash", "rename",
                             "--write", "-o", str(tmp_path / "lo.twb")], 7),
         ("style show", ["style", "show", str(STYLE / "Preferences.tps")], 0),
@@ -446,3 +448,83 @@ def test_style_check_unreadable_folder_and_non_utf8_are_4(tmp_path, capsys):
         run = subprocess.run([sys.executable, "-m", "py_tbparse.cli", "style", "check", str(tmp_path / f)],
                              capture_output=True, text=True, env={**os.environ, "PYTHONPATH": str(HERE.parent)})
         assert run.returncode == 4, (f, run.stderr)
+
+
+# ---- review follow-ups for A7: dry-run clashes, hardlinked -o, apply-folder --on-error stop, dashboard dry run ----
+
+def test_dry_run_that_would_refuse_is_1_and_the_real_run_is_5(tmp_path, capsys):
+    from test_sheetcopy import datasource, workbook, target_text, write
+    s = write(tmp_path, workbook(), "s.twb")
+    d = write(tmp_path, target_text(ds=datasource(calc_formula="[Sales] * 3")), "d.twb")
+    assert code_of(["sheet", "copy", s, "--sheets", "Sheet 1", "--to", d]) == 1
+    assert code_of(["sheet", "copy", s, "--sheets", "Sheet 1", "--to", d, "--write", "-o", tmp_path / "o.twb"]) == 5
+    assert not (tmp_path / "o.twb").exists()
+    lib_json = tmp_path / "k.library.json"
+    cli.main(["library", "export", str(LIB / "source.twb"), "-o", str(lib_json)])
+    assert code_of(["library", "import", str(LIB / "target.twb"), str(lib_json)]) == 1
+    assert code_of(["library", "import", str(LIB / "target.twb"), str(lib_json), "--write", "-o", tmp_path / "l.twb"]) == 5
+    fmt = ["style", "apply", str(STYLE / "format.style.json"), str(STYLE / "format-target.twb"), "--scope", "workbook",
+           "--on-clash", "fail"]
+    dry, real = code_of(fmt), code_of(fmt + ["--write", "-o", tmp_path / "a.twb"])
+    assert (dry, real) in ((1, 5), (0, 0)), (dry, real)     # (0, 0) if this fixture has nothing to keep
+    capsys.readouterr()
+
+
+def test_dashboard_copy_dry_run_with_a_refused_dashboard_is_1(tmp_path, capsys):
+    two = dash_source().replace("</dashboards>", "<dashboard name='Lone'><zones><zone id='1' name='Nope'/></zones>"
+                                "</dashboard></dashboards>")
+    src = dash_write(tmp_path, two, "two.twb")
+    dst = dash_write(tmp_path, dash_target(), "dst.twb")
+    assert code_of(["dashboard", "copy", src, "--dashboards", "Dash,Lone", "--to", dst]) == 1
+    assert code_of(["dashboard", "copy", src, "--dashboards", "Dash,Lone", "--to", dst, "--write",
+                    "-o", tmp_path / "p.twb"]) == 7
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="hard links need privileges on Windows")
+@pytest.mark.parametrize("which", ["sheet copy", "dashboard copy", "library import"])
+def test_hardlinked_output_is_the_input_and_is_refused(which, tmp_path, capsys):
+    import hashlib
+    import os
+    if which == "sheet copy":
+        from test_sheetcopy import workbook, target_text, write
+        src = write(tmp_path, workbook(), "s.twb")
+        target = write(tmp_path, target_text(), "d.twb")
+        argv = lambda out: ["sheet", "copy", src, "--sheets", "Sheet 1", "--to", target, "--write", "-o", out, "--overwrite"]
+    elif which == "dashboard copy":
+        src = dash_write(tmp_path, dash_source(), "s.twb")
+        target = dash_write(tmp_path, dash_target(), "d.twb")
+        argv = lambda out: ["dashboard", "copy", src, "--dashboards", "Dash", "--to", target, "--write", "-o", out,
+                            "--overwrite"]
+    else:
+        lib_json = tmp_path / "k.library.json"
+        cli.main(["library", "export", str(LIB / "source.twb"), "-o", str(lib_json)])
+        target = str(tmp_path / "t.twb")
+        Path(target).write_bytes((LIB / "target.twb").read_bytes())
+        argv = lambda out: ["library", "import", target, str(lib_json), "--on-clash", "rename", "--write", "-o", out,
+                            "--overwrite"]
+    link = tmp_path / "link.twb"
+    os.link(target, link)
+    before = hashlib.sha256(Path(target).read_bytes()).hexdigest()
+    capsys.readouterr()
+    assert code_of(argv(link)) == 5
+    assert hashlib.sha256(Path(target).read_bytes()).hexdigest() == before
+
+
+def test_apply_folder_stop_after_a_write_is_partial(tmp_path, capsys):
+    import shutil
+    from py_tbparse import make_template
+    book = tmp_path / "Cache.twbx"
+    shutil.copy(HERE / "fixtures" / "public" / "Cache.twbx", book)
+    template = make_template(str(book), output_path=str(tmp_path / "sales.template.twbx"), template_id="tpl-1")
+    folder = tmp_path / "customers"
+    folder.mkdir()
+    header = "Category,Number of Records,Order Date,Sales Target,Segment\n"
+    (folder / "a.csv").write_text(header + "Furniture,1,2026-01-31,10,Consumer\n", encoding="utf-8")
+    (folder / "c.csv").write_text("Order Date,Segment\n2026-01-31,x\n", encoding="utf-8")
+    out = tmp_path / "out"
+    assert code_of(["template", "apply-folder", template, folder, "-o", out, "--on-error", "stop"]) == 7
+    assert (out / "summary.csv").exists() and any(out.glob("*_a.twbx"))
+    # the first file fails: nothing was written, so it is bad input
+    (folder / "a.csv").unlink()
+    (folder / "b.csv").write_text("Order Date,Segment\n2026-01-31,x\n", encoding="utf-8")
+    assert code_of(["template", "apply-folder", template, folder, "-o", tmp_path / "out2", "--on-error", "stop"]) == 4

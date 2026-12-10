@@ -26,7 +26,7 @@ from pathlib import Path
 import pandas as pd
 from lxml import etree
 
-from .errors import INTERRUPTED, ExitCode, InputError, OutputRefusedError, UsageError, _ENVIRONMENT_ERRNOS, exit_code_for
+from .errors import INTERRUPTED, ExitCode, RefusedError, InputError, OutputRefusedError, UsageError, _ENVIRONMENT_ERRNOS, exit_code_for
 from ._tables import TABLE_NAMES, TABLE_SPECS
 from .batch import scan_folder
 from .diff import diff_workbooks
@@ -53,7 +53,7 @@ from .templates import (
     make_template,
     resolve_apply,
 )
-from .template_batch import DEFAULT_PATTERNS as DEFAULT_BATCH_PATTERNS, apply_template_folder
+from .template_batch import DEFAULT_PATTERNS as DEFAULT_BATCH_PATTERNS, BatchStopped, apply_template_folder
 from .template_update import template_update_report, update_from_answers
 from .prune import format_report as prune_report, prune
 from .dashboardcopy import copy_dashboards, format_report as dashcopy_report, plan_dashboard_copy
@@ -600,11 +600,18 @@ def _param_args(ap, items: list[str]) -> dict[str, str]:
 
 
 def _run_apply_folder(ap, args) -> int:
-    table = apply_template_folder(
-        args.template, args.directory, output_dir=args.output_dir, patterns=args.pattern or DEFAULT_BATCH_PATTERNS,
-        mapping=args.mapping, params=_param_args(ap, args.param), answers=args.answers, profile=args.profile,
-        sheet=_sheet_arg(args.sheet), inputs=args.inputs, datasource=args.datasource, min_mapped=args.min_mapped,
-        on_error=args.on_error, overwrite=args.overwrite, workers=args.workers, experimental=args.experimental, tokens=_token_args(ap, args.token))
+    try:
+        table = apply_template_folder(
+            args.template, args.directory, output_dir=args.output_dir, patterns=args.pattern or DEFAULT_BATCH_PATTERNS,
+            mapping=args.mapping, params=_param_args(ap, args.param), answers=args.answers, profile=args.profile,
+            sheet=_sheet_arg(args.sheet), inputs=args.inputs, datasource=args.datasource, min_mapped=args.min_mapped,
+            on_error=args.on_error, overwrite=args.overwrite, workers=args.workers, experimental=args.experimental,
+            tokens=_token_args(ap, args.token))
+    except BatchStopped as e:
+        if not e.written:
+            raise
+        print(f"error: {e}", file=sys.stderr)   # --on-error stop after some files were written: a partial result
+        return int(ExitCode.PARTIAL)
     _write(_df_text(table, args.format), None)
     counts = table["status"].value_counts().to_dict()
     where = args.output_dir or str(Path(args.directory) / "out")
@@ -988,8 +995,14 @@ def _run_library(argv: list[str]) -> int:
             return 0
         parser = TwbParser(args.workbook)
         library = load_library(args.library)
-        plan = plan_import(parser, library, datasource=args.datasource, mapping=args.mapping or None,
-                           on_clash=args.on_clash)
+        try:
+            plan = plan_import(parser, library, datasource=args.datasource, mapping=args.mapping or None,
+                               on_clash=args.on_clash)
+        except RefusedError as e:
+            if args.write:
+                raise
+            print(f"error: {e}", file=sys.stderr)   # a dry run that finds what --write would refuse
+            return int(ExitCode.FINDING)
         print(_df_text(plan, args.format))
         if not args.write:
             rows = plan[plan["uid"] != ""]
@@ -1156,7 +1169,7 @@ def _run_style(argv: list[str]) -> int:
             if int((plan["action"] == "fail").sum()):
                 print(f"{len(kept)} format(s) already set in the target with another value; --on-clash fail writes nothing "
                       "(--on-clash skip keeps them, --force replaces them)", file=sys.stderr)
-                return int(ExitCode.REFUSED)
+                return int(ExitCode.REFUSED) if args.write else int(ExitCode.FINDING)
             if not args.write:
                 if len(kept):
                     print(f"{len(kept)} format(s) would be kept because the target already sets them (any existing "
@@ -1487,6 +1500,11 @@ def _run_sheet(argv: list[str]) -> int:
                                       args.overwrite)
         else:
             out, report = None, plan_sheet_copy(args.source, args.to, sheets, args.on_clash, args.strict)
+    except RefusedError as e:
+        if args.write:
+            return _fail(e)
+        print(f"error: {e}", file=sys.stderr)   # a dry run that finds what --write would refuse
+        return int(ExitCode.FINDING)
     except Exception as e:
         return _fail(e)
     print(json.dumps(report, indent=2, ensure_ascii=False, default=str) if args.format == "json"
@@ -1497,7 +1515,7 @@ def _run_sheet(argv: list[str]) -> int:
         print("plan only, nothing written; add --write to make the workbook", file=sys.stderr)
     if not report["copied"] and not report["skipped"]:
         print("error: no sheet can be copied", file=sys.stderr)
-        return int(ExitCode.REFUSED)
+        return int(ExitCode.REFUSED) if out else int(ExitCode.FINDING)
     if report["refused"]:
         return int(ExitCode.PARTIAL) if out else int(ExitCode.FINDING)   # a dry run reports it as a finding
     return 0
@@ -1542,6 +1560,11 @@ def _run_dashboard(argv: list[str]) -> int:
                                           args.overwrite)
         else:
             out, report = None, plan_dashboard_copy(args.source, args.to, names, args.on_clash, args.strict)
+    except RefusedError as e:
+        if args.write:
+            return _fail(e)
+        print(f"error: {e}", file=sys.stderr)   # a dry run that finds what --write would refuse
+        return int(ExitCode.FINDING)
     except Exception as e:
         return _fail(e)
     print(json.dumps(report, indent=2, ensure_ascii=False, default=str) if args.format == "json"
@@ -1552,7 +1575,7 @@ def _run_dashboard(argv: list[str]) -> int:
         print("plan only, nothing written; add --write to make the workbook", file=sys.stderr)
     if not report["copied"] and not report["skipped"]:
         print("error: no dashboard can be copied", file=sys.stderr)
-        return int(ExitCode.REFUSED)
+        return int(ExitCode.REFUSED) if out else int(ExitCode.FINDING)
     if report["refused"]:
         return int(ExitCode.PARTIAL) if out else int(ExitCode.FINDING)   # a dry run reports it as a finding
     return 0

@@ -169,7 +169,7 @@ def test_library_import_plan_then_write(tmp_path, capsys):
     target = tmp_path / "t.twb"
     target.write_bytes((LIB_FIX / "target.twb").read_bytes())
     # the default policy is fail: the target already has some of these captions
-    assert cli.main(["library", "import", str(target), str(lib)]) == 5
+    assert cli.main(["library", "import", str(target), str(lib)]) == 1
     cap = capsys.readouterr()
     assert "already in the target" in cap.err
     assert cli.main(["library", "import", str(target), str(lib), "--on-clash", "rename"]) == 0
