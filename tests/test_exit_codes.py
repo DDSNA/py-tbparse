@@ -118,17 +118,19 @@ def cases(tmp_path, monkeypatch):
         ("template drift TEMPLATE FILES", ["template", "drift", TEMPLATE, missing], 4),
         ("template drift TEMPLATE FILES", ["template", "drift", TEMPLATE, missing, "--only", " "], 2),
         ("template make", ["template", "show", TEMPLATE], 0),
-        ("template make", ["template", "show", missing], 1),
+        ("template make", ["template", "show", missing], 4),
         ("template make", ["template", "target-make", "--class", "postgres", "--server", "s", "--dbname", "d",
                            "--column", "a:int", "-o", str(tmp_path / "t.target.json")], 2),
         ("template apply-folder TEMPLATE DIR", ["template", "apply-folder", TEMPLATE, str(tmp_path),
                                                "-o", str(tmp_path / "o")], 0),
-        ("template apply-folder TEMPLATE DIR", ["template", "apply-folder", TEMPLATE, missing], 1),
+        ("template apply-folder TEMPLATE DIR", ["template", "apply-folder", TEMPLATE, missing], 4),
         ("library export", ["library", "show", str(lib_json)], 0),
-        ("library export", ["library", "show", str(tmp_path / "none.json")], 1),
-        ("library import", ["library", "import", str(LIB / "target.twb"), str(lib_json)], 1),
+        ("library export", ["library", "show", str(tmp_path / "none.json")], 4),
+        ("library import", ["library", "import", str(LIB / "target.twb"), str(lib_json), "--write",
+                            "-o", str(tmp_path / "lc.twb")], 5),
+        ("library import", ["library", "import", str(LIB / "target.twb"), str(lib_json)], 1),   # dry run, same clash
         ("library import", ["library", "import", str(lib_target), str(lib_json), "--on-clash", "rename",
-                            "--write", "-o", str(tmp_path / "lo.twb")], 2),
+                            "--write", "-o", str(tmp_path / "lo.twb")], 7),
         ("style show", ["style", "show", str(STYLE / "Preferences.tps")], 0),
         ("style check FILE", ["style", "check", str(STYLE / "Preferences.tps")], 0),
         ("style check FILE", ["style", "check", str(STYLE / "bad.tps")], 1),                  # readable XML, a bad palette in it
@@ -136,10 +138,10 @@ def cases(tmp_path, monkeypatch):
         ("style check FILE", ["style", "check", str(tmp_path / "none.style.json")], 4),
         ("style check FILE", ["style", "check", str(tmp_path / "notjson.style.json")], 4),
         ("style check FILE", ["style", "check", WENJIE], 2),
-        ("style export", ["style", "export", str(STYLE / "bad.tps"), "-o", str(tmp_path / "b.tps")], 2),
-        ("style export", ["style", "show", missing], 1),
+        ("style export", ["style", "export", str(STYLE / "bad.tps"), "-o", str(tmp_path / "b.tps")], 7),
+        ("style export", ["style", "show", missing], 4),
         ("style apply", ["style", "apply", str(STYLE / "format.style.json"), str(STYLE / "format-bare.twb"), "--scope", "workbook"], 0),
-        ("style apply", ["style", "apply", str(STYLE / "format.style.json"), missing], 1),
+        ("style apply", ["style", "apply", str(STYLE / "format.style.json"), missing], 4),
         ("scaffold make", ["scaffold", "make", WENJIE, "-d", "nope", "-o", str(tmp_path / "s.json")], 4),
         ("scaffold make", ["scaffold", "make", WENJIE, "-d", "nope", "--bogus"], 2),
         ("scaffold make", ["scaffold", "make", dsrc, "-d", "Dash", "-o", str(exists)], 5),
@@ -155,10 +157,10 @@ def cases(tmp_path, monkeypatch):
         ("prune WORKBOOK", ["prune", WENJIE, "--write", "-o", str(tmp_path / "p.csv")], 2),
         ("slice WORKBOOK", ["slice", WENJIE, "-d", "nope"], 4),
         ("slice WORKBOOK", ["slice", WENJIE, "-d", "nope", "--write"], 2),
-        ("sheet copy SRC", ["sheet", "copy", WENJIE, "--sheets", "nope", "--to", WENJIE], 1),
-        ("dashboard copy SRC", ["dashboard", "copy", dsrc, "--dashboards", "Nope", "--to", ddst], 1),
+        ("sheet copy SRC", ["sheet", "copy", WENJIE, "--sheets", "nope", "--to", WENJIE], 4),
+        ("dashboard copy SRC", ["dashboard", "copy", dsrc, "--dashboards", "Nope", "--to", ddst], 4),
         ("dashboard copy SRC", ["dashboard", "copy", dsrc, "--dashboards", "Dash,Lone", "--to", ddst,
-                                "--write", "-o", str(tmp_path / "dc.twb")], 2),
+                                "--write", "-o", str(tmp_path / "dc.twb")], 7),
         ("docs WORKBOOK", ["docs", WENJIE], 0),
         ("docs WORKBOOK", ["docs", missing], 4),
         ("docs WORKBOOK", ["docs", WENJIE, "-o", WENJIE], 5),
@@ -205,22 +207,22 @@ def test_fail_on_never_keeps_finding_0_and_crash_3(monkeypatch, capsys):
     assert code_of(["audit", WENJIE, "--fail-on", "never"]) == 3
 
 
-def test_sheet_copy_partial_refusal_is_2(tmp_path, capsys):
+def test_sheet_copy_partial_refusal_is_7(tmp_path, capsys):
     from test_sheetcopy import SHEET, DS, workbook, target_text, write
     two = workbook().replace("</worksheets>", SHEET.replace("Sheet 1", "Sheet 2").replace(
         "<rows>", f"<rows>[{DS}].[sum:Ghost:qk]") + "</worksheets>")
     s = write(tmp_path, two, "two.twb")
     d = write(tmp_path, target_text(), "d.twb")
     assert code_of(["sheet", "copy", s, "--sheets", "Sheet 1,Sheet 2", "--to", d, "--write",
-                    "-o", str(tmp_path / "p.twb")]) == 2
-    assert not ROWS[row("sheet copy SRC")][2].lower().startswith("not used")
+                    "-o", str(tmp_path / "p.twb")]) == 7
+    assert not ROWS[row("sheet copy SRC")][7].lower().startswith("not used")
 
 
-def test_style_apply_partial_is_2(tmp_path):
+def test_style_apply_partial_is_7(tmp_path):
     out = tmp_path / "o.twb"
     assert code_of(["style", "apply", str(STYLE / "format.style.json"), str(STYLE / "format-bare.twb"), "--write",
-                    "-o", str(out)]) == 2
-    assert out.exists() and not ROWS[row("style apply")][2].lower().startswith("not used")
+                    "-o", str(out)]) == 7
+    assert out.exists() and not ROWS[row("style apply")][7].lower().startswith("not used")
 
 
 def test_every_row_has_a_case(tmp_path, monkeypatch):
@@ -357,6 +359,84 @@ def test_o_existing_is_5_and_missing_folder_is_4_for_other_writers(argv, tmp_pat
     assert "Traceback" not in capsys.readouterr().err
 
 
+# ---- A7: partial results (7) and refusals (5) of the copy, library, style and template writers ----
+
+def _two_sheet_copy(tmp_path):
+    from test_sheetcopy import SHEET, DS, workbook, target_text, write
+    two = workbook().replace("</worksheets>", SHEET.replace("Sheet 1", "Sheet 2").replace(
+        "<rows>", f"<rows>[{DS}].[sum:Ghost:qk]") + "</worksheets>")
+    return write(tmp_path, two, "two.twb"), write(tmp_path, target_text(), "d.twb")
+
+
+def test_partial_writes_the_rest(tmp_path, capsys):
+    s, d = _two_sheet_copy(tmp_path)
+    out = tmp_path / "p.twb"
+    assert code_of(["sheet", "copy", s, "--sheets", "Sheet 1,Sheet 2", "--to", d, "--write", "-o", out]) == 7
+    text = out.read_text(encoding="utf-8")
+    assert "name='Sheet 1'" in text or 'name="Sheet 1"' in text
+    assert "Sheet 2" not in text
+
+
+@pytest.mark.parametrize("which", ["sheet copy", "library import", "style import"])
+def test_clash_under_fail_writes_nothing(which, tmp_path, capsys):
+    out = tmp_path / "never.twb"
+    if which == "sheet copy":
+        from test_sheetcopy import datasource, workbook, target_text, write
+        s = write(tmp_path, workbook(), "s.twb")
+        d = write(tmp_path, target_text(ds=datasource(calc_formula="[Sales] * 3")), "d.twb")   # same calc name, other formula
+        argv = ["sheet", "copy", s, "--sheets", "Sheet 1", "--to", d, "--write", "-o", out]
+    elif which == "library import":
+        lib_json = tmp_path / "k.library.json"
+        assert cli.main(["library", "export", str(LIB / "source.twb"), "-o", str(lib_json)]) == 0
+        argv = ["library", "import", str(LIB / "target.twb"), str(lib_json), "--write", "-o", out]
+    else:
+        from test_style import TPS, WB
+        argv = ["style", "import", TPS, WB, "--write", "-o", out]
+    capsys.readouterr()
+    assert code_of(argv) == 5
+    assert not out.exists()
+    assert capsys.readouterr().err.startswith("error:")
+
+
+def test_apply_folder_one_bad_file_is_partial(tmp_path, capsys):
+    import shutil
+    from py_tbparse import make_template
+    book = tmp_path / "Cache.twbx"
+    shutil.copy(HERE / "fixtures" / "public" / "Cache.twbx", book)
+    template = make_template(str(book), output_path=str(tmp_path / "sales.template.twbx"), template_id="tpl-1")
+    folder = tmp_path / "customers"
+    folder.mkdir()
+    header = "Category,Number of Records,Order Date,Sales Target,Segment\n"
+    (folder / "acme.csv").write_text(header + "Furniture,1,2026-01-31,10,Consumer\n", encoding="utf-8")
+    (folder / "initech.csv").write_text("Order Date,Segment\n2026-01-31,x\n", encoding="utf-8")
+    out = tmp_path / "out"
+    assert code_of(["template", "apply-folder", template, folder, "-o", out]) == 7
+    summary = (out / "summary.csv").read_text(encoding="utf-8")
+    assert "initech.csv" in summary and "error" in summary
+    capsys.readouterr()
+    assert code_of(["template", "apply-folder", template, folder, "-o", out]) == 5   # summary exists now
+
+
+def test_dry_runs(tmp_path, capsys):
+    """Dry-run rule (owner, 2026-11-20): 0 if the dry run ran clean, 1 if it found what --write would refuse or fail."""
+    from test_style import TPS, WB
+    assert code_of(["style", "import", TPS, WB]) == 1
+    assert code_of(["style", "import", TPS, WB, "--on-clash", "rename"]) == 0
+    lib_json = tmp_path / "k.library.json"
+    cli.main(["library", "export", str(LIB / "source.twb"), "-o", str(lib_json)])
+    assert code_of(["library", "import", str(LIB / "target.twb"), str(lib_json), "--on-clash", "rename"]) == 0
+    from lxml import etree
+    doc = etree.parse(str(LIB / "target.twb"))
+    for rec in doc.xpath("//metadata-record[local-name='[Profit]']"):
+        rec.getparent().remove(rec)
+    bad_target = tmp_path / "lt.twb"
+    doc.write(str(bad_target), encoding="utf-8", xml_declaration=True)
+    assert code_of(["library", "import", str(bad_target), str(lib_json), "--on-clash", "rename"]) == 1
+    s, d = _two_sheet_copy(tmp_path)
+    assert code_of(["sheet", "copy", s, "--sheets", "Sheet 1,Sheet 2", "--to", d]) == 1
+    assert code_of(["sheet", "copy", s, "--sheets", "Sheet 1", "--to", d]) == 0
+
+
 def test_style_check_unreadable_folder_and_non_utf8_are_4(tmp_path, capsys):
     (tmp_path / "dir.style.json").mkdir()
     (tmp_path / "dir2.tps").mkdir()
@@ -368,3 +448,83 @@ def test_style_check_unreadable_folder_and_non_utf8_are_4(tmp_path, capsys):
         run = subprocess.run([sys.executable, "-m", "py_tbparse.cli", "style", "check", str(tmp_path / f)],
                              capture_output=True, text=True, env={**os.environ, "PYTHONPATH": str(HERE.parent)})
         assert run.returncode == 4, (f, run.stderr)
+
+
+# ---- review follow-ups for A7: dry-run clashes, hardlinked -o, apply-folder --on-error stop, dashboard dry run ----
+
+def test_dry_run_that_would_refuse_is_1_and_the_real_run_is_5(tmp_path, capsys):
+    from test_sheetcopy import datasource, workbook, target_text, write
+    s = write(tmp_path, workbook(), "s.twb")
+    d = write(tmp_path, target_text(ds=datasource(calc_formula="[Sales] * 3")), "d.twb")
+    assert code_of(["sheet", "copy", s, "--sheets", "Sheet 1", "--to", d]) == 1
+    assert code_of(["sheet", "copy", s, "--sheets", "Sheet 1", "--to", d, "--write", "-o", tmp_path / "o.twb"]) == 5
+    assert not (tmp_path / "o.twb").exists()
+    lib_json = tmp_path / "k.library.json"
+    cli.main(["library", "export", str(LIB / "source.twb"), "-o", str(lib_json)])
+    assert code_of(["library", "import", str(LIB / "target.twb"), str(lib_json)]) == 1
+    assert code_of(["library", "import", str(LIB / "target.twb"), str(lib_json), "--write", "-o", tmp_path / "l.twb"]) == 5
+    fmt = ["style", "apply", str(STYLE / "format.style.json"), str(STYLE / "format-target.twb"), "--scope", "workbook",
+           "--on-clash", "fail"]
+    dry, real = code_of(fmt), code_of(fmt + ["--write", "-o", tmp_path / "a.twb"])
+    assert (dry, real) in ((1, 5), (0, 0)), (dry, real)     # (0, 0) if this fixture has nothing to keep
+    capsys.readouterr()
+
+
+def test_dashboard_copy_dry_run_with_a_refused_dashboard_is_1(tmp_path, capsys):
+    two = dash_source().replace("</dashboards>", "<dashboard name='Lone'><zones><zone id='1' name='Nope'/></zones>"
+                                "</dashboard></dashboards>")
+    src = dash_write(tmp_path, two, "two.twb")
+    dst = dash_write(tmp_path, dash_target(), "dst.twb")
+    assert code_of(["dashboard", "copy", src, "--dashboards", "Dash,Lone", "--to", dst]) == 1
+    assert code_of(["dashboard", "copy", src, "--dashboards", "Dash,Lone", "--to", dst, "--write",
+                    "-o", tmp_path / "p.twb"]) == 7
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="hard links need privileges on Windows")
+@pytest.mark.parametrize("which", ["sheet copy", "dashboard copy", "library import"])
+def test_hardlinked_output_is_the_input_and_is_refused(which, tmp_path, capsys):
+    import hashlib
+    import os
+    if which == "sheet copy":
+        from test_sheetcopy import workbook, target_text, write
+        src = write(tmp_path, workbook(), "s.twb")
+        target = write(tmp_path, target_text(), "d.twb")
+        argv = lambda out: ["sheet", "copy", src, "--sheets", "Sheet 1", "--to", target, "--write", "-o", out, "--overwrite"]
+    elif which == "dashboard copy":
+        src = dash_write(tmp_path, dash_source(), "s.twb")
+        target = dash_write(tmp_path, dash_target(), "d.twb")
+        argv = lambda out: ["dashboard", "copy", src, "--dashboards", "Dash", "--to", target, "--write", "-o", out,
+                            "--overwrite"]
+    else:
+        lib_json = tmp_path / "k.library.json"
+        cli.main(["library", "export", str(LIB / "source.twb"), "-o", str(lib_json)])
+        target = str(tmp_path / "t.twb")
+        Path(target).write_bytes((LIB / "target.twb").read_bytes())
+        argv = lambda out: ["library", "import", target, str(lib_json), "--on-clash", "rename", "--write", "-o", out,
+                            "--overwrite"]
+    link = tmp_path / "link.twb"
+    os.link(target, link)
+    before = hashlib.sha256(Path(target).read_bytes()).hexdigest()
+    capsys.readouterr()
+    assert code_of(argv(link)) == 5
+    assert hashlib.sha256(Path(target).read_bytes()).hexdigest() == before
+
+
+def test_apply_folder_stop_after_a_write_is_partial(tmp_path, capsys):
+    import shutil
+    from py_tbparse import make_template
+    book = tmp_path / "Cache.twbx"
+    shutil.copy(HERE / "fixtures" / "public" / "Cache.twbx", book)
+    template = make_template(str(book), output_path=str(tmp_path / "sales.template.twbx"), template_id="tpl-1")
+    folder = tmp_path / "customers"
+    folder.mkdir()
+    header = "Category,Number of Records,Order Date,Sales Target,Segment\n"
+    (folder / "a.csv").write_text(header + "Furniture,1,2026-01-31,10,Consumer\n", encoding="utf-8")
+    (folder / "c.csv").write_text("Order Date,Segment\n2026-01-31,x\n", encoding="utf-8")
+    out = tmp_path / "out"
+    assert code_of(["template", "apply-folder", template, folder, "-o", out, "--on-error", "stop"]) == 7
+    assert (out / "summary.csv").exists() and any(out.glob("*_a.twbx"))
+    # the first file fails: nothing was written, so it is bad input
+    (folder / "a.csv").unlink()
+    (folder / "b.csv").write_text("Order Date,Segment\n2026-01-31,x\n", encoding="utf-8")
+    assert code_of(["template", "apply-folder", template, folder, "-o", tmp_path / "out2", "--on-error", "stop"]) == 4
