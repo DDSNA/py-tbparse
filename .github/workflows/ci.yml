@@ -12,11 +12,13 @@ on:
       - "**/*.md"
       - "docs/**/*.png"
 
-# A newer push to a PR branch cancels the older, superseded run of that PR. Only pull_request runs are
-# cancelled: the group includes the ref, and a push run (main, hotfix/**) never cancels anything, so the
-# push run that release.yml looks for on the release commit always finishes.
+# A newer push to a PR branch cancels the older, superseded run of that PR. Push runs (main, master,
+# hotfix/**) get a group of their own, keyed on the unique run id: they are never cancelled, and never queued
+# behind or replaced by another push run (GitHub serializes a group and drops a pending run when a newer one
+# queues, which would hide a red intermediate commit and could delay the release commit's run). The release
+# gate in release.yml needs the push run on the release commit to finish.
 concurrency:
-  group: ci-${{ github.workflow }}-${{ github.ref }}
+  group: ci-${{ github.workflow }}-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 # Nothing here writes to the repository or the PR; the jobs only read the code.

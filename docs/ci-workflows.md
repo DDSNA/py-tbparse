@@ -14,7 +14,7 @@ Part of [py-tbparse](https://github.com/DDSNA/py-tbparse). For the CI output for
 
 Neither runs every Python version on every system, so a failure that only shows on, say, macOS 3.11 can reach `main` unseen. The PR set has one run per system to catch the common case.
 
-A newer push to a PR branch cancels the older, superseded `ci.yml` run of that PR (`concurrency` in `ci.yml`). Push runs on `main`, `master` and `hotfix/**` are never cancelled, so the green push run that `release.yml` looks for always completes. A cancelled run leaves its `ci-ok` red only on the old commit; the new head gets its own run.
+A newer push to a PR branch cancels the older, superseded `ci.yml` run of that PR (`concurrency` in `ci.yml`). Push runs on `main`, `master` and `hotfix/**` each get their own concurrency group (the run id), so they are never cancelled and never queued behind or replaced by another push run, and the green push run that `release.yml` looks for always completes. A cancelled run leaves its `ci-ok` red only on the old commit; the new head gets its own run.
 
 ## Things that are easy to get wrong
 
