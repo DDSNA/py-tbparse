@@ -291,9 +291,22 @@ def test_hide_folders_keeps_ordinary_text():
         "copied C:\\Users\\me\\book.twb into (upload)/x"
 
 
+def test_hide_folders_takes_the_whole_path_and_only_real_folders():
+    hide = webgui._hide_folders
+    assert hide("x /tmp/my folder/py-tbparse-abcd1234/a.twb y") == "x (upload)/a.twb y"
+    assert hide("x D:\\Shared Data\\py-tbparse-abcd1234\\a y") == "x (upload)\\a y"
+    assert hide("x C:\\Users\\John Smith\\My Docs\\py-tbparse-copy-abcd1234\\a y") == "x (upload)\\a y"
+    assert hide("x '/tmp/py-tbparse-abcd1234' y") == "x '(upload)' y"
+    # no end boundary, no path in front: ordinary words are left alone
+    assert hide("/tmp/py-tbparse-abcdefghij") == "/tmp/py-tbparse-abcdefghij"
+    for plain in ("py-tbparse-docs_abc", "my-py-tbparse-abcdefgh-notes", "a/py-tbparse-abcdefgh-notes",
+                  "see py-tbparse-abcd1234"):
+        assert hide(plain) == plain
+
+
 def test_hide_folders_is_linear_and_leaves_other_text_alone():
     import time
-    for text in ("a" * 1_000_000, "/" * 1_000_000, ("py-tbparse-" * 90_000), ("x/" * 500_000 + "py-tbparse-abcd1234")):
+    for text in ("a" * 1_000_000, "/" * 1_000_000, ("py-tbparse-" * 90_000), ("x/" * 500_000 + "py-tbparse-abcd1234"), ("a b/" * 200_000 + "/py-tbparse-abcd1234"), ("/py-tbparse-abcd1234 " * 50_000)):
         t = time.perf_counter()
         webgui._hide_folders(text)
         assert time.perf_counter() - t < 2.0
@@ -305,3 +318,21 @@ def test_a_successful_answer_is_never_rewritten(gui, monkeypatch):
     monkeypatch.setattr(webgui, "_style_palettes_answer", lambda qs: {"caption": caption})
     status, raw = gui.get("/style/palettes")
     assert status == 200 and json.loads(raw)["caption"] == caption
+
+
+def test_data_answers_are_byte_identical_in_server_mode(wenjie_path):
+    import re
+    caption = "keep /tmp/data/x.csv and /tmpfoo py-tbparse-template_abcd1234 py-tbparse-examples"
+    src = Path(wenjie_path).read_text(encoding="utf-8")
+    m = re.search(r"<column ([^>]*?)caption='([^']*)'", src)
+    wb = src.replace(m.group(0), m.group(0).replace(f"caption='{m.group(2)}'", f"caption='{caption}'"), 1)
+    srv, thread, saved = _start(True)
+    try:
+        c = Client(srv.server_address, True)
+        assert c.upload("/upload", wb.encode("utf-8"), "w.twb")[0] == 200
+        for table in ("fields", "field-renames"):
+            status, raw = c.get(f"/table?name={table}&limit=500")
+            assert status == 200
+            assert caption in json.loads(raw)["html"] + json.dumps(json.loads(raw)), table
+    finally:
+        _stop(srv, thread, saved)

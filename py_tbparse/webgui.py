@@ -303,34 +303,37 @@ def _swaps(tpl=None, extra=()):
 # The folders this server makes are named py-tbparse-<8 characters>. A library may spell the path leading to one in
 # a way no exact swap matches (forward slashes, a Windows short name like RUNNER~1, file:/), so this is the fallback
 # for ERROR answers only. Linear: one scan for the folder name, then a look back of at most 300 characters.
-_OWN_FOLDER = re.compile(r"py-tbparse-(?:copy-|tpl-)?[a-z0-9_]{8}")   # mkdtemp's alphabet
-_NOT_FOLDERS = frozenset({"py-tbparse-examples", "py-tbparse-template"})  # words of our own, not folders
-_DRIVE_START = re.compile(r"(?:file:/*)?(?<![A-Za-z0-9])[A-Za-z]:[\\/]|file:/+")
-# From a drive letter or file: to the folder name there may be no blank, except in `Users\<name with spaces>\`.
-_PATH_TO_FOLDER = re.compile(r"(?:file:/*)?(?:[A-Za-z]:[\\/]+(?:Users[\\/]+[^\\/\n\"']+[\\/]+)?)?[^\s\"']*\Z")
+# mkdtemp's alphabet; a folder name sits right after a path separator and ends at a non-name character.
+_OWN_FOLDER = re.compile(r"(?<=[\\/])py-tbparse-(?:copy-|tpl-)?[a-z0-9_]{8}(?![A-Za-z0-9_-])")
 _LOOK_BACK = 300
 
 
 def _hide_folders(text: str) -> str:
-    """`text` with each server-made folder (and the path before it) replaced by `(upload)`. The path starts at
-    the nearest drive letter or `file:` before the folder name if nothing but a `Users\\<name>` blank lies between
-    them (a Windows path may hold spaces there); otherwise it is the run of non-blank characters before it."""
+    """`text` with each server-made folder and the path leading to it replaced by `(upload)`. The path is walked
+    back word by word (blanks inside a directory name are allowed) while each word holds a `/` or `\\`, so
+    `/tmp/my folder/py-tbparse-abcd1234` goes whole but `copied C:\\a.twb into /tmp/py-tbparse-abcd1234` loses
+    only the second path. Linear: one scan for folder names, then at most 300 characters before each."""
     if "py-tbparse-" not in text:
         return text
     out, pos = [], 0
     for m in _OWN_FOLDER.finditer(text):
-        if m.start() < pos or m.group() in _NOT_FOLDERS:
+        if m.start() < pos:
             continue
         lo = max(pos, m.start() - _LOOK_BACK)
         window = text[lo:m.start()]
-        cut = None
-        for d in [d.start() for d in _DRIVE_START.finditer(window)][-5:][::-1]:
-            if _PATH_TO_FOLDER.match(window, d):
-                cut = d
-                break
-        if cut is None:
-            cut = max(window.rfind(c) for c in ' \t\r\n"\'<>') + 1
-        out.append(text[pos:lo + cut])
+        line = max(window.rfind(c) for c in "\r\n\t") + 1
+        words = window[line:].split(" ")
+        first = len(words) - 1
+        while first > 0 and ("/" in words[first - 1] or "\\" in words[first - 1]) and ("/" in words[first] or "\\" in words[first]):
+            first -= 1
+        head = len(" ".join(words[:first])) + (1 if first else 0)   # where the first word of the path starts
+        word = words[first]
+        opening = max(word.rfind(c) for c in "\"'<>")                 # not an opening quote or bracket,
+        for i, ch in enumerate(word):                                  # but "(temp)" and "(upload)" are labels
+            if ch == "(" and not word.startswith(("(temp)", "(upload)"), i):
+                opening = max(opening, i)
+        head += opening + 1
+        out.append(text[pos:lo + line + head])
         out.append("(upload)")
         pos = m.end()
     out.append(text[pos:])
@@ -1481,21 +1484,22 @@ class Handler(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(data)
 
-    def _send_json(self, obj, code: int = 200):
-        """Every JSON answer goes through here, so the server's paths are scrubbed in one place: the upload
-        folders and (in server mode) the temp root and the open workbook's path, whatever route made the text."""
-        text = json.dumps(obj)
-        for form, label in _swaps(_tpl_state(), _session_paths()):
-            for spelled in {form, json.dumps(form)[1:-1]}:  # as text, and as JSON escapes it (Windows backslashes)
-                if spelled in text:
-                    text = text.replace(spelled, json.dumps(label)[1:-1])
-        self._send(code, _hide_folders(text) if code >= 400 else text, "application/json; charset=utf-8")
-
-    def _send_text(self, code: int, message: str):
-        """A plain-text answer (the download routes) with the same path scrubbing as `_send_json`."""
+    def _scrub_error(self, message: str) -> str:
+        """An error message without the server's paths: this session's upload folders and (in server mode) the temp
+        root and the open workbook's path, then any folder this server made, however the path is spelled. Used on
+        error answers only; a data answer is sent exactly as the route made it."""
         for form, label in _swaps(_tpl_state(), _session_paths()):
             message = message.replace(form, label)
-        self._send(code, _hide_folders(message) if code >= 400 else message, "text/plain")
+        return _hide_folders(message)
+
+    def _send_json(self, obj, code: int = 200):
+        if code >= 400 and isinstance(obj, dict) and isinstance(obj.get("error"), str):
+            obj = {**obj, "error": self._scrub_error(obj["error"])}
+        self._send(code, json.dumps(obj), "application/json; charset=utf-8")
+
+    def _send_text(self, code: int, message: str):
+        """A plain-text answer (the download routes); an error is scrubbed like `_send_json`'s."""
+        self._send(code, self._scrub_error(message) if code >= 400 else message, "text/plain")
 
     def _fail(self, exc: BaseException, what: str, *, text: bool = False, status: int | None = None,
               prefix: bool = False, scrub=None) -> None:
