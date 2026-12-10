@@ -13,7 +13,7 @@ from typing import Optional
 
 import pandas as pd
 
-from ._clean import _TRAILING_HEX32, strip_brackets
+from ._clean import _TRAILING_HEX32
 from .dashboards import dashboard_targets
 from .parser import TwbParser
 
@@ -62,7 +62,7 @@ def _field_tables(ds) -> dict[str, str]:
         parent = (rec.findtext("parent-name") or "").strip()
         if not local or not parent:
             continue
-        base = strip_brackets(parent)
+        base = parent[1:-1] if parent.startswith("[") and parent.endswith("]") else parent
         unhexed = _TRAILING_HEX32.sub("", base).replace("]]", "]")   # `]]` escapes a `]` in a name
         (plain if unhexed == base else copies).setdefault(local, set()).add(unhexed)
     out: dict[str, str] = {}
