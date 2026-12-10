@@ -61,6 +61,10 @@ def _field_usage(p: TwbParser, **_kw) -> pd.DataFrame:
     return df
 
 
+def _field_usage_summary(p: TwbParser, **_kw) -> pd.DataFrame:
+    return p.get_field_usage_summary()
+
+
 def _joins(p: TwbParser, **_kw) -> pd.DataFrame:
     return p.get_joins()
 
@@ -113,6 +117,7 @@ TABLE_SPECS: dict[str, Callable[..., pd.DataFrame]] = {
     "field-renames": _field_renames,
     "report-renames": _report_renames,
     "field-usage": _field_usage,
+    "field-usage-summary": _field_usage_summary,
     "missing-references": _missing_references,
     "joins": _joins,
     "relations": _relations,

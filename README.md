@@ -105,7 +105,7 @@ Click a name in the list on the left. The ones most people use:
 
 - **Calculated fields**: every calculation with its formula (the picture in [Find your way around](#get-started)).
 - **Fields**: every column of every datasource, with its type.
-- **Field usage**: which worksheets, dashboards and calculations use each field. Handy before you delete or rename one.
+- **Field usage**: which worksheets, dashboards and calculations use each field. Handy before you delete or rename one. It also names the source table of each physical field, and `field-usage-summary` counts, per table, its fields, how many are used and what removing it would affect.
 - **Missing references**: calculations that name a field the workbook does not have. In Tableau these show as broken.
 - **Parameters**, **Datasources**, **Relationships**, **Dashboard sheets**, **Custom SQL**.
 
@@ -420,7 +420,7 @@ p.get_calculated_fields()        # each calculation and its formula
 p.get_relationships()            # how the tables connect
 ```
 
-Every getter returns a DataFrame. The others are `get_datasources`, `get_parameters`, `get_fields`, `get_raw_fields`, `get_joins`, `get_relations`, `get_inferred_relationships`, `get_dashboards`, `get_dashboard_sheets`, `get_dashboard_layout` (every zone of a dashboard's main layout, with kind and position), `get_custom_sql`, `get_initial_sql`, `get_published_refs` and `get_field_usage`. `get_relationship_graph_dot()` returns the data model as Graphviz text and `validate()` looks for problems in the relationships. In Jupyter, a bare `p` shows the overview.
+Every getter returns a DataFrame. The others are `get_datasources`, `get_parameters`, `get_fields`, `get_raw_fields`, `get_joins`, `get_relations`, `get_inferred_relationships`, `get_dashboards`, `get_dashboard_sheets`, `get_dashboard_layout` (every zone of a dashboard's main layout, with kind and position), `get_custom_sql`, `get_initial_sql`, `get_published_refs`, `get_field_usage` and `get_field_usage_summary`. `get_relationship_graph_dot()` returns the data model as Graphviz text and `validate()` looks for problems in the relationships. In Jupyter, a bare `p` shows the overview.
 
 From the command line:
 
