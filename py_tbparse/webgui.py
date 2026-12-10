@@ -27,6 +27,7 @@ import time
 import warnings
 import webbrowser
 from pathlib import Path
+from typing import Callable, Dict
 from http.cookies import SimpleCookie
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, quote, unquote, urlparse, urlsplit
@@ -204,6 +205,13 @@ _COPY_KEYS = {
 }
 _JSON_ROUTES = _PATH_ROUTES | frozenset(_LIBRARY_KEYS) | frozenset(_STYLE_KEYS) | frozenset(_COPY_KEYS) | frozenset({"/download-workbook", "/template/select-data", "/template/plan", "/template/apply", "/template/clear",
                                          "/template/make", "/template/use-made"})
+
+# Route tables for new routes: path -> handler(request_handler, parsed_query). Consulted by `_do_get` and
+# `_do_post` only AFTER the Host check (and, for POST, the Origin check), so a registered route gets the same
+# guards as every other one; an unregistered path falls through to the older if-chain. A handler answers
+# through the handler's own `_send*` methods; an exception it raises becomes the standard `_fail` answer.
+_GET_ROUTES: Dict[str, Callable] = {}
+_POST_ROUTES: Dict[str, Callable] = {}
 
 _PLAN_KEYS = frozenset({"datasource", "mapping", "params", "tokens"})
 # The only keys each route accepts. Anything else (path, output_path, answers, profile, data, ...) is refused by
@@ -1520,6 +1528,13 @@ class Handler(BaseHTTPRequestHandler):
         else:
             self._send_json({"error": message}, code)
 
+    def _run_route(self, route: Callable, qs: dict) -> None:
+        """Run a registered route; whatever it raises is answered by `_fail`, never as a traceback."""
+        try:
+            route(self, qs)
+        except Exception as e:
+            self._fail(e, "could not complete this")
+
     def _table_df(self, qs: dict):
         name = (qs.get("name") or [""])[0]
         if name not in TABLE_SPECS:
@@ -1593,6 +1608,11 @@ class Handler(BaseHTTPRequestHandler):
             return
         parsed = urlparse(self.path)
         qs = parse_qs(parsed.query)
+
+        route = _GET_ROUTES.get(parsed.path)
+        if route is not None:
+            self._run_route(route, qs)
+            return
 
         if parsed.path == "/":
             self._send(200, _render_index(), headers={"Cache-Control": "no-cache"})
@@ -2535,6 +2555,13 @@ class Handler(BaseHTTPRequestHandler):
     def _do_post(self) -> None:
         if not _host_allowed(self.headers.get("Host"), self.server.server_address):
             self._refuse_post(403, "forbidden: unrecognized Host header", as_json=False)
+            return
+        route = _POST_ROUTES.get(urlparse(self.path).path)
+        if route is not None:
+            if not _origin_ok(self.headers.get("Origin"), self.headers.get("Host")):
+                self._refuse_post(403, "cross-origin request rejected")
+                return
+            self._run_route(route, parse_qs(urlparse(self.path).query))
             return
         if self.path in _UPLOAD_ROUTES:
             self._upload(_UPLOAD_SLOTS[self.path])
