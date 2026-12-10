@@ -36,6 +36,9 @@ SAMPLE_XML = """<?xml version='1.0' encoding='utf-8' ?>
           <named-connection caption='db-prod.example.com' name='postgres.1xyz'>
             <connection class='postgres' dbname='SalesDB' port='5432' server='db-prod.example.com' username='alice.smith' schema='dw'/>
           </named-connection>
+          <named-connection caption='data.csv' name='textscan.2'>
+            <connection class='textscan' directory='C:\\Users\\alice.smith\\Documents\\Tableau' filename='data.csv'/>
+          </named-connection>
         </named-connections>
         <relation connection='postgres.1xyz' name='Custom SQL Query' type='text'>SELECT * FROM dw.customers</relation>
       </connection>
@@ -229,6 +232,21 @@ def test_readme_states_notice(twb):
     assert "sanitized copy" not in text
 
 
+LEAKS = [b"db-prod.example.com", b"SalesDB", b"5432"]       # in the plain export, gone after sanitize
+NEVER = [b"alice.smith", b"C:\\Users", b"C:\\\\Users"]            # the tables and dictionary never print these
+
+
+def test_unsanitized_export_has_the_sensitive_values(twb):
+    """The control for the sanitize test: without it the same values are in the zip (so the check above can fail)."""
+    blob, _ = _export(twb)
+    zf = zipfile.ZipFile(io.BytesIO(blob))
+    everything = b"\n".join(zf.read(n) for n in zf.namelist() if n != "manifest.json")
+    for secret in LEAKS:
+        assert secret in everything, secret
+    assert b"SELECT * FROM dw.customers" in everything
+    assert not any(secret in everything for secret in NEVER)
+
+
 def test_sanitize_first(twb):
     blob, m = _export(twb, ExportOptions(generated_at=WHEN, sanitize=True))
     zf = zipfile.ZipFile(io.BytesIO(blob))
@@ -236,7 +254,10 @@ def test_sanitize_first(twb):
     assert m["sanitize"]["applied"] and m["sanitize"]["caveats"] and m["sanitize"]["removed"]
     assert m["source"]["file_name"] == twb.name and m["source"]["sha256"] == hashlib.sha256(twb.read_bytes()).hexdigest()
     assert "SELECT 1" in zf.read("tables/custom-sql.csv").decode("utf-8-sig")
-    assert b"alice.smith" not in blob and b"SELECT * FROM dw.customers" not in zf.read("tables/custom-sql.csv")
+    everything = b"\n".join(zf.read(n) for n in zf.namelist() if n != "manifest.json")
+    for secret in LEAKS + NEVER:
+        assert secret not in everything, secret
+    assert b"SELECT * FROM dw.customers" not in everything
     readme = zf.read("README.md").decode()
     assert "sanitized copy" in readme and "SELECT 1" in readme
     assert "tbparse-export-" not in blob.decode("latin-1")
@@ -332,6 +353,13 @@ def test_zip_name_long_and_empty():
     assert default_zip_name("...twb", today=D).startswith("workbook-export-") or "..." not in default_zip_name("...twb", today=D)
 
 
+def test_zip_name_cut_by_utf8_bytes():
+    name = default_zip_name("売" * 100 + ".twbx", today=D)
+    stem = name[: -len("-export-2026-12-10.zip")]
+    assert len(stem.encode("utf-8")) <= 100 and stem == "売" * 33
+    assert len(name.encode("utf-8")) < 255
+
+
 def test_zip_name_default_date():
     assert default_zip_name("a.twb").startswith("a-export-")
 
@@ -348,6 +376,23 @@ def test_formats_chunked_equal_whole():
     assert _formats.df_to_json_bytes(df.iloc[0:0]).strip() == b"[]"
     assert b"\r" not in _formats.df_to_csv_bytes(df, bom=False, newline="\n")
     assert _formats.df_to_text(df.iloc[0:0]) == "(empty)"
+
+
+def test_json_keeps_float_precision_and_nulls_non_finite():
+    df = pd.DataFrame({"x": [0.1 + 0.2, float("inf"), float("-inf"), float("nan"), 1e-20]})
+    data = json.loads(_formats.df_to_json_bytes(df))
+    assert data[0]["x"] == 0.1 + 0.2 and data[4]["x"] == 1e-20
+    assert [r["x"] for r in data[1:4]] == [None, None, None]
+    assert "0.30000000000000004" in _formats.df_to_csv_bytes(df, bom=False, newline="\n").decode()
+
+
+def test_frame_with_rows_but_no_columns_is_consistent(twb, monkeypatch):
+    monkeypatch.setattr(export, "TABLE_SPECS", {"odd": lambda p, **kw: pd.DataFrame(index=range(3))})
+    buf = io.BytesIO()
+    m = write_export(str(twb), buf, OPTS)
+    entry = {e["path"]: e for e in m["files"]}["tables/odd.json"]
+    assert entry["rows"] == 3 and entry["columns"] == []
+    assert json.loads(zipfile.ZipFile(buf).read("tables/odd.json")) == [{}, {}, {}]
 
 
 # ----- memory -------------------------------------------------------------------------------------

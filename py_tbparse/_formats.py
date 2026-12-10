@@ -6,8 +6,10 @@ objects. The table is cut into row chunks so a big table never exists as one big
 
 from __future__ import annotations
 
+import json
 from typing import Iterator
 
+import numpy as np
 import pandas as pd
 
 BOM = b"\xef\xbb\xbf"
@@ -29,17 +31,36 @@ def iter_csv_chunks(df: pd.DataFrame, *, bom: bool = True, newline: str = "\r\n"
         yield part.to_csv(index=False, header=False, lineterminator=newline).encode("utf-8")
 
 
+def _json_default(value):
+    if hasattr(value, "isoformat"):               # Timestamp, datetime, date
+        return value.isoformat()
+    if hasattr(value, "item"):                    # numpy scalar
+        return value.item()
+    return str(value)
+
+
+def _records(part: pd.DataFrame) -> list:
+    """Row dicts with plain Python values. NaN, NaT, None and +/-inf all become None (null): JSON cannot write
+    them. Floats stay exact (`json` writes the shortest text that reads back as the same float; pandas' own
+    `to_json` stops at 15 digits and would turn 0.30000000000000004 into 0.3, while the CSV keeps it)."""
+    if len(part.columns) == 0:                    # to_dict gives no rows for a frame without columns
+        return [{} for _ in range(len(part))]
+    missing = part.isna()
+    for col in part.columns:
+        if pd.api.types.is_float_dtype(part[col].dtype):
+            missing[col] = missing[col] | np.isinf(part[col].to_numpy(dtype="float64", na_value=np.nan))
+    return part.astype(object).where(~missing, None).to_dict("records")
+
+
 def iter_json_chunks(df: pd.DataFrame, chunk_rows: int = CHUNK_ROWS) -> Iterator[bytes]:
-    """JSON bytes of `df`: a list of row objects (`[]` for no rows), one line per chunk of rows, UTF-8, no BOM."""
-    if df.empty:
+    """JSON bytes of `df`: a list of row objects (`[]` for no rows), one row per line, UTF-8, no BOM."""
+    if len(df) == 0:                  # not df.empty: a frame with rows but no columns still has rows
         yield b"[]\n"
         return
     first = True
     for part in _chunks(df, chunk_rows):
-        text = part.to_json(orient="records", force_ascii=False, date_format="iso")
-        # Drop the brackets of each piece and join the pieces; the text is never split inside, because a cell
-        # may hold "},{" itself.
-        yield (b"[\n" if first else b",\n") + text[1:-1].encode("utf-8")
+        lines = ",\n".join(json.dumps(r, ensure_ascii=False, default=_json_default) for r in _records(part))
+        yield (b"[\n" if first else b",\n") + lines.encode("utf-8")
         first = False
     yield b"\n]\n"
 

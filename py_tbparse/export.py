@@ -109,7 +109,8 @@ def _readme(manifest_source: dict, sanitized: bool) -> str:
         "## What is in it",
         "",
         "- `manifest.json`: the tool and format version, the source workbook (file name, size, SHA-256), every "
-        "file in this zip with its row count, columns and SHA-256, and the audit rules that ran.",
+        "file in this zip with its row count, columns and SHA-256, and the audit rules that ran. It is the last "
+        "member of the zip because it holds the hash of all the others.",
         "- `dictionary.md`: the data dictionary, the same page `py-tbparse docs` writes.",
         "- `tables/<name>.csv` and `tables/<name>.json`: every data table of the workbook. CSV is UTF-8 with a "
         "byte order mark, comma separated, with CRLF line ends. JSON is a list of row objects. A table with "
@@ -244,13 +245,13 @@ def _build(parser: TwbParser, fileobj: BinaryIO, options: ExportOptions, source_
 _RESERVED = {"CON", "PRN", "AUX", "NUL", "COM1", "COM2", "COM3", "COM4", "COM5", "COM6", "COM7", "COM8", "COM9",
              "LPT1", "LPT2", "LPT3", "LPT4", "LPT5", "LPT6", "LPT7", "LPT8", "LPT9"}
 _BAD_CHARS = re.compile(r'[\x00-\x1f\x7f<>:"/\\|?*]+')
-_MAX_STEM = 100
+_MAX_STEM = 100        # bytes of UTF-8, so the whole name stays well under the 255-byte file name limit
 
 
 def default_zip_name(workbook_name: str, *, today: Optional[date] = None) -> str:
     """The download name `<workbook-name>-export-<date>.zip`. Always a plain file name: folders, `..`, NUL and
     other control or Windows-forbidden characters are removed, a Windows reserved name (`CON`, `NUL`...) gets a
-    leading underscore, a very long name is cut, an empty one becomes `workbook`."""
+    leading underscore, a very long name is cut to 100 UTF-8 bytes, an empty one becomes `workbook`."""
     name = str(workbook_name).replace("\x00", "")
     name = re.split(r"[\\/]", name)[-1]                  # the last path part only
     stem = name
@@ -260,7 +261,7 @@ def default_zip_name(workbook_name: str, *, today: Optional[date] = None) -> str
             break
     stem = _BAD_CHARS.sub("_", stem).strip(" .")
     stem = re.sub(r"\.{2,}", ".", stem)
-    stem = stem[:_MAX_STEM].rstrip(" .")
+    stem = stem.encode("utf-8")[:_MAX_STEM].decode("utf-8", "ignore").rstrip(" .")   # bytes, never half a character
     if not stem or set(stem) <= {"_"}:
         stem = "workbook"
     if stem.split(".")[0].upper() in _RESERVED:
