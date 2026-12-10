@@ -59,6 +59,6 @@ Library code raises a class from `py_tbparse.errors` (or a feature class that de
 - `UsageError` when the problem is knowable without opening a file: a bad option value, an unknown format or rule id, a wrong output extension.
 - `InputError` when a file, or a name inside a file, cannot be used: missing columns in a mapping CSV, a `.twbx` without a `.twb`, an unknown sheet.
 - A refusal (exit 5) or an integrity problem (exit 6) raises a subclass with two parents, the feature class first: `class SliceStrictError(SliceError, RefusedError)`.
-- A plain `ValueError` is for programmer errors only (a scope name in code, a rule registered twice). `tests/test_error_categories.py` lists the allowed sites.
+- No plain `ValueError` is raised in the package any more: programmer errors (a scope name in code, a rule registered twice, a heading level, a table row width) are `UsageError`. `tests/test_error_categories.py` checks that the allow list stays empty.
 
 New messages follow the rules in the 0.6.0 plan (section 5): one sentence, what failed then which value, the path or value last, no trailing full stop, no error numbers. Existing messages are not reworded.

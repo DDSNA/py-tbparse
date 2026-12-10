@@ -15,8 +15,8 @@ from __future__ import annotations
 import os
 import re
 from typing import Iterable, Optional, Sequence
-from .errors import UsageError
 
+from .errors import UsageError
 from .templates import Template, _connections, safe_connection
 from .dashboards import dashboard_targets
 

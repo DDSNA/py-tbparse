@@ -1016,7 +1016,7 @@ def _run_library(argv: list[str]) -> int:
             bad = rows["action"].str.startswith("fail").sum()
             print(f"plan only, nothing written; add --write to make the workbook"
                   + (f" ({bad} entries cannot be imported; edit a mapping, see --mapping)" if bad else ""), file=sys.stderr)
-            return int(ExitCode.FINDING) if bad else 0
+            return int(ExitCode.FINDING) if bad else int(ExitCode.OK)
         report = {}
         out = import_library(parser, library, datasource=args.datasource, mapping=args.mapping or None,
                              on_clash=args.on_clash, output_path=args.output, overwrite=args.overwrite, report=report)
