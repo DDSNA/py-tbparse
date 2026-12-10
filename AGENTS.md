@@ -1,5 +1,42 @@
 # AGENTS.md
 
+## Quick rules (read this first)
+
+A short digest for implementers and reviewers. It adds no rule: each line comes from the sections named in
+brackets, which stay the source of truth. Where this digest and a section differ, the section wins.
+
+- **Authorship.** Author and committer are `DDSNA <79444147+DDSNA@users.noreply.github.com>`. No `Co-Authored-By`,
+  `Claude-Session` or "Generated with" line in a commit or PR body, whatever the tooling suggests. Check
+  `git log --format='%an <%ae> | %cn <%ce>' origin/main..HEAD` before pushing. [Commit / PR conventions]
+- **Never** push to `main`, force-push, merge (implementers and reviewers), publish a release, or bump the version
+  in a PR. Merging is the coordinator's job, releases are the owner's. [Release rules, Versioning,
+  docs/specs/agent-rules.md]
+- **`hotfix/X.Y.Z` branches** are never merged into `main`, never force-pushed and never deleted. [Versioning]
+- **Python 3.9.** `requires-python` is `>=3.9` and CI runs 3.9, so no `match`, no `X | Y` in annotations that
+  are evaluated at runtime, and no nested f-strings that reuse the same quote. Use
+  `from __future__ import annotations` as the existing modules do. [pyproject.toml, Build / test / lint commands]
+- **Corpus.** `tests/corpus/` is gitignored; never commit a corpus workbook. Fetch it with
+  `python scripts/fetch_corpus.py`; the PR CI never fetches it. [Testing conventions]
+- **Test the way CI does.** Plain `pytest`, not `python -m pytest`, with `PYTHONPATH` at your worktree:
+  `scripts/ci-like-tests.sh` (one file: `scripts/ci-like-tests.sh tests/test_joins.py`). Import test helpers with
+  `sys.path.insert(0, str(Path(__file__).parent))`, never `from tests.x`. Run only the non-browser tests unless told otherwise. [Build / test / lint commands, docs/specs/agent-rules.md]
+- **Docs-only PR** (only `*.md` or `docs/**/*.png`): `ci.yml` is skipped and `ci-docs-only.yml` runs
+  `tests/test_api_doc.py` and `tests/test_exit_codes.py`. A new test that reads a `.md` file goes into its
+  `doc-tests` job. [Build / test / lint commands]
+- **One Chromium at a time**, and none unless the spec needs it. Any change under `py_tbparse/webui/` needs a
+  browser test. Never render tens of thousands of rows in a DOM. [docs/dev-loop.md Limits, Testing the GUI]
+- **Commits.** One logical change per commit, pushed after every step, so a cut-off agent loses at most one step.
+  No `--no-verify`, no git config changes. [Release rules, docs/dev-loop.md]
+- **After a restart or a killed agent** trust git and GitHub over the conversation: `git worktree list`,
+  `gh pr list`, `git log origin/main`, then resume on the PR's branch. [docs/dev-loop.md]
+- **Own worktree** under `.claude/worktrees/`, never the main checkout, no bare `git stash`. The machine is small
+  and shared: `free -m` and `uptime` first, `nice -n 10`, a `timeout`, a log. [docs/specs/agent-rules.md]
+- **Exit codes** follow one scheme (0 ok, 1 finding, 2 usage, 3 crash, 4 bad input, 5 refused, 6 integrity,
+  7 partial): the table in `docs/cli.md` ("Exit codes") and `errors.py` (`exit_code_for`) decide, not habit.
+- **Where the long rules live:** Versioning and Release rules (releases, hotfixes), Architecture (module table),
+  Porting conventions, Testing conventions, Testing the GUI, Commit / PR conventions, all below;
+  `docs/dev-loop.md` (roles, merging, limits) and `docs/specs/agent-rules.md`.
+
 ## What this is
 
 `py_tbparse` is a native Python port of the R package
