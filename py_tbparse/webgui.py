@@ -2654,7 +2654,7 @@ class Handler(BaseHTTPRequestHandler):
 
 # ---- Export of the open workbook as one zip (GET /export.zip, GET /export/info) ----
 # GET, not POST: the route takes no body, only flags in the query. It goes through the Host check like every
-# route, and a browser that says the request is cross-site (Sec-Fetch-Site) is refused; the zip is read by the
+# route, and a browser that says the request is cross-site (Sec-Fetch-Site), or sends a foreign Origin, is refused (no header at all, as from curl, is allowed); the zip is read by the
 # page that asked, never by another site. A POST route would need the shared body guards of the older POST chain
 # (Content-Type, Content-Length, MAX_JSON_BYTES, the server-mode path refusal) and would gain nothing.
 # One export runs at a time: a second request gets 409 at once. The zip is built into a real temporary file (not
@@ -2722,8 +2722,9 @@ def _export_info(handler, qs: dict) -> None:
 
 
 def _export_zip(handler, qs: dict) -> None:
-    if handler.headers.get("Sec-Fetch-Site", "").lower() == "cross-site":
-        handler._send_json({"error": "cross-site request rejected"}, 403)
+    if (handler.headers.get("Sec-Fetch-Site", "").lower() == "cross-site"
+            or not _origin_ok(handler.headers.get("Origin"), handler.headers.get("Host"))):
+        handler._send_json({"error": "cross-origin request rejected"}, 403)   # same answer and helper as the POSTs
         return
     parser = _STATE["parser"]
     if parser is None:

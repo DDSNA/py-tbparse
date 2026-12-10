@@ -134,7 +134,7 @@ def test_top_bar_entry_is_visible_and_opens_the_page(browser, gui_server, width,
         assert pg.locator("#exportTop").is_hidden()           # nothing to export before a workbook is open
         _load(pg, FIXTURE)
         btn = pg.locator("#exportTop")
-        assert btn.is_visible() and btn.inner_text() == "Export"
+        assert btn.is_visible() and btn.inner_text() == "Export workbook"
         box = btn.bounding_box()
         assert box and box["x"] >= 0 and box["x"] + box["width"] <= width and box["y"] >= 0, box
         assert box["y"] + box["height"] <= height

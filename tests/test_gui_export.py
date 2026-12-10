@@ -220,6 +220,15 @@ def test_bad_host_and_cross_site_are_refused(server):
     assert get(server, "/export.zip?confirm=1", headers={"Sec-Fetch-Site": "same-origin"})[0] == 200
 
 
+def test_origin_header_rules(server):
+    load(FIXTURE)
+    host = f"{server[0]}:{server[1]}"
+    status, _, body = get(server, "/export.zip?confirm=1", headers={"Origin": "http://evil.example.com"})
+    assert status == 403 and b"PK" not in body[:2]
+    assert get(server, "/export.zip?confirm=1", headers={"Origin": "http://" + host})[0] == 200
+    assert get(server, "/export.zip?confirm=1")[0] == 200            # neither header: curl and old tools
+
+
 def test_server_mode_session_has_its_own_workbook(server):
     # In server mode a browser with no session has no workbook: the export is refused like every other read.
     webgui._CONFIG["server_mode"] = True
