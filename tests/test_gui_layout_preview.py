@@ -1161,7 +1161,6 @@ COLOURS = """() => { const rgb = (c) => c.match(/[0-9.]+/g).slice(0, 3).map(Numb
   const m = one('#layoutPanel .lp-marker rect'); if (m) out.marker = {stroke: rgb(cs(m, 'stroke'))};
   const f = one('#layoutPanel .lp-frame'); out.frame = rgb(cs(f, 'borderTopColor'));
   const h = one('#layoutPanel .lp-seloverlay'); out.overlay = h ? rgb(cs(h, 'stroke')) : null;
-  const halo = one('#layoutPanel .lp-halo'); out.halo = halo ? rgb(cs(halo, 'stroke')) : null;
   return out; }"""
 
 
@@ -1185,8 +1184,8 @@ def test_drawn_contrast_in_every_theme(browser, gui_server, tmp_path):
                     for z in got["zones"]:
                         if contrast(z["stroke"], got["panel"]) < 3.0:
                             bad.append(f"{tag} outline {z['kind']} {contrast(z['stroke'], got['panel']):.2f}")
-                    for key in ("frame", "overlay", "halo"):
-                        if got[key] is not None and key != "halo" and contrast(got[key], got["panel"]) < 3.0:
+                    for key in ("frame", "overlay"):
+                        if got[key] is not None and contrast(got[key], got["panel"]) < 3.0:
                             bad.append(f"{tag} {key} {contrast(got[key], got['panel']):.2f}")
                     if got["marker"] and contrast(got["marker"]["stroke"], got["panel"]) < 3.0:
                         bad.append(f"{tag} marker {contrast(got['marker']['stroke'], got['panel']):.2f}")
