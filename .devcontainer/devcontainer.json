@@ -3,8 +3,8 @@
   "name": "py-tbparse (lift-and-shift)",
   "build": { "dockerfile": "Dockerfile" },
 
-  // Suggested limits; the source machine is 2 CPUs / ~8 GB RAM, ~85% disk.
-  "hostRequirements": { "cpus": 2, "memory": "8gb", "storage": "32gb" },
+  // The source machine is 2 CPUs / ~8 GB RAM. Codespaces has no 8 GB tier (2/8, 4/16, 8/32), so ask for 4/16.
+  "hostRequirements": { "cpus": 4, "memory": "16gb", "storage": "32gb" },
 
   "features": {
     "ghcr.io/devcontainers/features/python:1": {
@@ -18,7 +18,8 @@
 
   "containerEnv": {
     "PLAYWRIGHT_BROWSERS_PATH": "/home/vscode/.cache/ms-playwright",
-    "PYTHONDONTWRITEBYTECODE": "1"
+    "PYTHONDONTWRITEBYTECODE": "1",
+    "CI_REQUIRE_BROWSER": "1"
   },
 
   "postCreateCommand": "bash .devcontainer/post-create.sh",
