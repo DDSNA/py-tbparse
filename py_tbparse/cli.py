@@ -1808,11 +1808,19 @@ def main(argv: list[str] | None = None) -> int:
     A closed output pipe never changes the result: output is discarded from then on and the command's own exit
     code is returned (see ``_PipeSafeStream``), for stdout and for stderr alike. ``BrokenPipeError`` that still
     escapes (not from stdout or stderr) is 0."""
-    real, real_err = sys.stdout, sys.stderr
-    if real is not None:
-        sys.stdout = _PipeSafeStream(real)
-    if real_err is not None:
-        sys.stderr = _PipeSafeStream(real_err)
+    real, real_err = sys.stdout, sys.stderr   # None when that descriptor was closed at start
+    # A descriptor that was closed at start (`2>&-`) leaves sys.stdout/sys.stderr as None; Python 3.9's argparse
+    # writes to sys.stderr without checking. A null-device stream keeps every writer working on every Python.
+    nulls = []
+    if real is None:
+        real = open(os.devnull, "w", encoding="utf-8")
+        nulls.append(real)
+    if real_err is None:
+        real_err = open(os.devnull, "w", encoding="utf-8")
+        nulls.append(real_err)
+    orig_out, orig_err = sys.stdout, sys.stderr
+    sys.stdout = _PipeSafeStream(real)
+    sys.stderr = _PipeSafeStream(real_err)
     try:
         code = _main(argv)
         _flush_stdout()
@@ -1823,9 +1831,11 @@ def main(argv: list[str] | None = None) -> int:
             return int(ExitCode.OK)
         return _fail(e)
     finally:
-        sys.stdout, sys.stderr = real, real_err
-        _settle(real_err)
-        _settle(real)
+        sys.stdout, sys.stderr = orig_out, orig_err
+        _settle(orig_err)
+        _settle(orig_out)
+        for n in nulls:
+            n.close()
 
 
 def _main(argv: list[str] | None) -> int:
