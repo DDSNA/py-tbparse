@@ -1000,3 +1000,21 @@ def test_cli_sheets(tmp_path, capsys):
     out2 = tmp_path / "o2.twb"
     assert cli.main(["style", "apply", str(st), BARE, "--scope", "sheets", "--write", "-o", str(out2)]) == 0
     assert new_schema_errors(BARE, str(out2)) == []
+
+
+def test_force_never_replaces_a_field_format_for_sheets(tmp_path):
+    field = "[federated.x].[sum:Number of Records:qk]"
+    def edit(t):
+        _put(t, "Sheet 1", "header", [("font-weight", "normal")], field=field)
+        _put(t, "Sheet 1", "header", [("font-weight", "italic")])
+    wb = _variant(tmp_path, BARE, edit)
+    plan = plan_style(wb, BOLD, scopes=("sheets",), sheets=["Sheet 1"], force=True)
+    assert list(plan["action"]) == ["force"] and list(plan["current"]) == ["italic"]
+    doc = etree.parse(build_to(tmp_path, wb, BOLD, sheets=["Sheet 1"], force=True))
+    assert _sheet_fmts(doc, "Sheet 1", "header") == [("font-weight", "normal", None, field), ("font-weight", "bold", None, None)]
+    # a rows-scoped format with the same attr is another key too
+    wb2 = _variant(tmp_path, BARE, lambda t: (_put(t, "Sheet 1", "header", [("font-weight", "normal", "rows")], field=field),
+                                              _put(t, "Sheet 1", "header", [("font-weight", "normal", "rows")])), "v2.twb")
+    one = _sd(("header", [("font-weight", "bold", "rows")]))
+    doc2 = etree.parse(build_to(tmp_path, wb2, one, sheets=["Sheet 1"], force=True))
+    assert _sheet_fmts(doc2, "Sheet 1", "header") == [("font-weight", "normal", "rows", field), ("font-weight", "bold", "rows", None)]
