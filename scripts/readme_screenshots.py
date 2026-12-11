@@ -7,10 +7,12 @@
 Four views: the overview report card, field renames, the relationship graph with a table highlighted, and the
 fields table in a dark theme with the theme menu open. Needs Playwright and Chromium, set up the way the
 browser tests are (see AGENTS.md); `.browser-libs/` is used when it exists.
+Set PY_TBPARSE_SHOT_VERSION to show another version in the header than pyproject.toml's.
 """
 
 from __future__ import annotations
 
+import os
 import sys
 import threading
 import time
@@ -39,7 +41,7 @@ def main() -> int:
     env = _setup_env()
     # the page shows the installed package's version, which in a development checkout can be stale
     import re
-    webgui.__version__ = re.search(r'^version = "([^"]+)"', (ROOT / "pyproject.toml").read_text(), re.M).group(1)
+    webgui.__version__ = os.environ.get("PY_TBPARSE_SHOT_VERSION") or re.search(r'^version = "([^"]+)"', (ROOT / "pyproject.toml").read_text(), re.M).group(1)
     srv = ThreadingHTTPServer(("127.0.0.1", 0), webgui.Handler)
     threading.Thread(target=srv.serve_forever, daemon=True).start()
     url = "http://%s:%d" % srv.server_address
