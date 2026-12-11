@@ -1,0 +1,38 @@
+# Branch-only CI for the lift-and-shift devcontainer. Never merged (see .devcontainer/README.md).
+name: devcontainer-ci
+
+on:
+  push:
+    branches: [devcontainer/lift-and-shift]
+
+permissions:
+  contents: read
+
+jobs:
+  devcontainer:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+
+      # The Dockerfile holds only the apt layer; Python 3.13/3.9 and gh come from the features in
+      # devcontainer.json, so the devcontainer CLI (which drives docker build) builds the whole image.
+      - name: Build the dev container (docker build + features)
+        run: |
+          npm install -g @devcontainers/cli@0.75.0
+          devcontainer up --workspace-folder . --skip-post-create 2>&1 | tee up.log
+
+      - name: Run post-create.sh in the container
+        run: |
+          devcontainer exec --workspace-folder . bash -lc '
+            set -x
+            id; command -v python3.13 python3.9 gh || true
+            ls /usr/local/python 2>/dev/null || true
+            bash .devcontainer/post-create.sh
+          '
+
+      - name: Chromium really launches
+        run: devcontainer exec --workspace-folder . .venv/bin/python .devcontainer/chromium-check.py
+
+      - name: 3.9 venv works
+        run: devcontainer exec --workspace-folder . bash -lc '.venv39/bin/python --version && .venv39/bin/python -c "import py_tbparse; print(py_tbparse.__file__)"'

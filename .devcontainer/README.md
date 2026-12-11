@@ -2,7 +2,7 @@ This branch is never merged. It is a lift-and-shift setup kit.
 
 # py-tbparse devcontainer (lift-and-shift)
 
-**The container was NEVER built or run on the machine that wrote this kit** (no Docker daemon there, and starting one is forbidden by owner rule). Checked only: `devcontainer.json` parses as JSON after stripping `//` comment lines (Python `json.loads`), `bash -n` on both scripts, and a read of the Dockerfile. Not checked: image build, the Python feature (3.13 + 3.9), Codespaces, Playwright/Chromium inside it, the ready check, shellcheck (not installed). Expect to fix small things on first build.
+**Status:** the first real build of this container is the GitHub Actions run `devcontainer-ci` on this branch (ubuntu-24.04 runner; it was never built on the machine that wrote the kit, which has no Docker daemon). See the run's log for what it proved: image build with features, Python 3.13/3.9 paths, `post-create.sh` incl. smoke test, Chromium launch and typing (`chromium-check.py`), the 3.9 venv. NOT covered by it: Codespaces itself, a local VS Code reopen, a real `carry-over.sh` run against the real sources, shellcheck. Earlier local checks: `devcontainer.json` parses as JSON after stripping `//` comment lines, `bash -n` on the scripts, `carry-over.sh` on a fake workspace.
 
 ## Use it
 - Codespaces: create a codespace from branch `devcontainer/lift-and-shift`. Locally: VS Code "Reopen in Container" on a clone of this branch.
