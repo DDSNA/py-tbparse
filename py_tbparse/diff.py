@@ -11,7 +11,7 @@ import collections
 
 import pandas as pd
 
-from .errors import UsageError
+from .errors import InputError, UsageError
 from ._clean import is_missing
 from ._tables import TABLE_SPECS
 from .parser import TwbParser
@@ -78,10 +78,17 @@ def diff_tables(a_df: pd.DataFrame, b_df: pd.DataFrame) -> pd.DataFrame:
 
 def diff_workbooks(a: TwbParser, b: TwbParser, table: str = "datasources", **kwargs) -> pd.DataFrame:
     """Diff one named table (see `_tables.TABLE_SPECS`) between two
-    `TwbParser` instances."""
+    `TwbParser` instances. A `dashboard=` name that is in neither workbook raises `InputError`."""
     if table not in TABLE_SPECS:
         raise UsageError(f"unknown table '{table}'")
     getter = TABLE_SPECS[table]
+    dashboard = kwargs.get("dashboard")
+    if dashboard:
+        names = sorted(set(a.get_dashboard_summary()["name"]) | set(b.get_dashboard_summary()["name"]))
+        if dashboard not in names:         # in only one of the two is a real difference, in neither a typo
+            shown = ", ".join(repr(n) for n in names[:10]) + (f" (and {len(names) - 10} more)" if len(names) > 10 else "")
+            raise InputError(f"no dashboard named {dashboard!r} in either workbook; "
+                             + (f"dashboards that exist: {shown}" if names else "neither workbook has a dashboard"))
     a_df = getter(a, **kwargs)
     b_df = getter(b, **kwargs)
     return diff_tables(a_df, b_df)

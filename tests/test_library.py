@@ -4,6 +4,7 @@ The fixtures are made by hand from the shapes seen in the 200-workbook corpus. N
 workbook in Tableau; the schema check is structural only."""
 
 import copy
+import os
 import json
 import shutil
 import sys
@@ -22,6 +23,7 @@ from py_tbparse import (
     load_library, plan_import, save_library, suggest_mapping, validate_workbook,
 )
 from py_tbparse import library as lib_mod
+from py_tbparse.cli import main as cli_main
 from py_tbparse.usage import missing_references
 
 FIX = Path(__file__).parent / "fixtures" / "library"
@@ -523,3 +525,39 @@ def test_dependent_of_a_renamed_calc_is_not_skipped_as_identical(tmp_path):
     plan = plan_import(tgt, export_library(src, datasource="federated.aaa"), on_clash="rename")
     acts = dict(zip(plan["name"], plan["action"]))
     assert acts["[Double]"] == "add-renamed" and acts["[Ratio]"] == "add-renamed"
+
+
+# --- the export never replaces its own input ---
+
+def _links(tmp_path, src):
+    hard, sym = tmp_path / "hard.json", tmp_path / "sym.json"
+    os.link(src, hard)
+    sym.symlink_to(src)
+    return [src, hard, sym]
+
+
+@pytest.mark.parametrize("overwrite", [False, True])
+def test_save_library_refuses_its_input(library, tmp_path, overwrite):
+    from py_tbparse import OutputRefusedError
+    src = tmp_path / "in.twb"
+    shutil.copy(FIX / "source.twb", src)
+    before = src.read_bytes()
+    for out in _links(tmp_path, src):
+        with pytest.raises(OutputRefusedError, match="refusing to overwrite an input"):
+            save_library(library, out, overwrite=overwrite, inputs=(src,))
+    assert src.read_bytes() == before
+
+
+def test_cli_library_export_refuses_its_input(tmp_path, capsys):
+    src = tmp_path / "in.twb"
+    shutil.copy(FIX / "source.twb", src)
+    before = src.read_bytes()
+    for out in _links(tmp_path, src):
+        for extra in ([], ["--overwrite"]):
+            assert cli_main(["library", "export", str(src), "-o", str(out), *extra]) == 5
+            assert "refusing to overwrite an input" in capsys.readouterr().err
+    assert src.read_bytes() == before
+    new = tmp_path / "new.library.json"
+    assert cli_main(["library", "export", str(src), "-o", str(new)]) == 0
+    assert cli_main(["library", "export", str(src), "-o", str(new)]) == 5
+    assert cli_main(["library", "export", str(src), "-o", str(new), "--overwrite"]) == 0

@@ -968,7 +968,7 @@ def _run_library(argv: list[str]) -> int:
                                  folder=args.folder, with_dependencies=not args.no_dependencies,
                                  include_parameters=not args.no_parameters, name=args.name,
                                  description=args.description, report=report)
-            out = save_library(lib, args.output, overwrite=args.overwrite)
+            out = save_library(lib, args.output, overwrite=args.overwrite, inputs=(args.workbook,))
             print(f"wrote {out} ({report['exported']} entries, {report['required']} required)", file=sys.stderr)
             if report["unsupported"]:
                 print(f"not exported (they refer to another datasource): {', '.join(report['unsupported_names'])}",
@@ -1286,7 +1286,7 @@ def _run_scaffold(argv: list[str]) -> int:
     try:
         if args.action == "make":
             sc = _scaffold.make_scaffold(args.workbook, args.dashboard, name=args.name, description=args.description)
-            out = _scaffold.save_scaffold(sc, args.output, overwrite=args.overwrite)
+            out = _scaffold.save_scaffold(sc, args.output, overwrite=args.overwrite, inputs=(args.workbook,))
             print(f"wrote {out}", file=sys.stderr)
             print(f"{len(sc['slots'])} slot(s); dropped {len(sc['dropped'])} item(s) (scaffold show lists them)",
                   file=sys.stderr)
