@@ -123,7 +123,7 @@ Rules, findings and CI output. More: [audit.md](audit.md), [ci.md](ci.md).
 More: [diff-xml.md](diff-xml.md).
 
 - `diff_tables`: row diff of two tables of the same shape.
-- `diff_workbooks`: diff one named table between two parsed workbooks.
+- `diff_workbooks`: diff one named table between two parsed workbooks. `dashboard=NAME` raises `InputError` when no dashboard of that name is in either workbook.
 - `scan_folder`: run one table over every workbook in a folder.
 - `normalised_diff`: unified diff of two workbooks' XML after canonicalisation; empty when nothing really differs.
 - `twbx_list`: the members of a `.twbx` archive.
