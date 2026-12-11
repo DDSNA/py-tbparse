@@ -53,7 +53,9 @@ def load(path):
     webgui._open_response(TwbParser(str(path)), str(path))
 
 
-def get(addr, path, host=None, headers=None):
+def get(addr, path, host=None, headers=None, wait=True):
+    if wait and path.startswith("/export.zip"):
+        wait_lock_free()
     conn = http.client.HTTPConnection(*addr, timeout=60)
     h = {"Host": host or f"{addr[0]}:{addr[1]}"}
     h.update(headers or {})
@@ -65,10 +67,15 @@ def get(addr, path, host=None, headers=None):
     return out
 
 
-def _wait_free():
-    deadline = time.time() + 5          # the server lets go of the lock just after the answer is on the wire
-    while time.time() < deadline and webgui._EXPORT_LOCK.locked():
-        time.sleep(0.02)
+N_STRESS = 200
+
+
+def wait_lock_free():
+    """Poll up to 3 s (10 ms steps) until no export holds the build lock. The one shared wait for tests that
+    export one after the other; the busy-lock and stress tests pass wait=False because they test the lock."""
+    deadline = time.time() + 3
+    while webgui._EXPORT_LOCK.locked() and time.time() < deadline:
+        time.sleep(0.01)
     assert not webgui._EXPORT_LOCK.locked()
 
 
@@ -148,12 +155,12 @@ def test_a_second_export_at_the_same_time_gets_409(server, monkeypatch):
     t = threading.Thread(target=lambda: first.update(r=get(server, "/export.zip?confirm=1")))
     t.start()
     assert started.wait(10)
-    status, headers, body = get(server, "/export.zip?confirm=1")
+    status, headers, body = get(server, "/export.zip?confirm=1", wait=False)
     assert status == 409 and "Another export" in json.loads(body)["error"] and "Retry-After" in headers
     release.set()
     t.join(30)
     assert first["r"][0] == 200
-    _wait_free()
+    wait_lock_free()
     assert get(server, "/export.zip?confirm=1")[0] == 200     # the lock is free again
 
 
@@ -170,10 +177,10 @@ def test_the_temp_file_is_closed_after_sending_and_after_a_failure(server, monke
     monkeypatch.setattr(webgui, "build_export_file", spy)
     assert get(server, "/export.zip?confirm=1")[0] == 200
     deadline = time.time() + 5          # the server closes the file just after the last byte is on the wire
-    while time.time() < deadline and (webgui._EXPORT_LOCK.locked() or not all(f.closed for f in made)):
+    while time.time() < deadline and not all(f.closed for f in made):
         time.sleep(0.02)
     assert made and all(f.closed for f in made)
-    assert not webgui._EXPORT_LOCK.locked()
+    wait_lock_free()
 
 
 def test_a_failing_build_is_a_500_without_a_path_and_frees_the_lock(server, monkeypatch):
@@ -189,7 +196,7 @@ def test_a_failing_build_is_a_500_without_a_path_and_frees_the_lock(server, monk
     assert status == 500 and "could not build the export" in json.loads(body)["error"]
     for secret in ("/srv/private", "alice", "tbparse-export-abc123", str(FIXTURE.parent), "Traceback"):
         assert secret not in text
-    _wait_free()
+    wait_lock_free()
     assert get(server, "/export.zip?confirm=1")[0] == 500    # and a later request is answered, not stuck
 
 
@@ -202,6 +209,29 @@ def test_a_4xx_failure_is_scrubbed_too(server, monkeypatch):
     monkeypatch.setattr("py_tbparse.export.write_export", boom)
     status, _, body = get(server, "/export.zip?confirm=1")
     assert str(FIXTURE.parent) not in body.decode()
+
+
+def test_sequential_exports_never_get_a_spurious_409(server):
+    """A second request right after the first answer finished must find the lock free: the lock guards the
+    build only and is released before the first byte is sent. No waiting between requests here, on purpose."""
+    load(FIXTURE)
+    bad = [i for i in range(N_STRESS) if get(server, "/export.zip?confirm=1", wait=False)[0] != 200]
+    assert bad == []
+
+
+def test_sequential_exports_under_cpu_load(server):
+    import subprocess
+    import sys
+
+    procs = [subprocess.Popen([sys.executable, "-c", "while True: pass"]) for _ in range(2)]
+    try:
+        load(FIXTURE)
+        bad = [i for i in range(N_STRESS) if get(server, "/export.zip?confirm=1", wait=False)[0] != 200]
+    finally:
+        for p in procs:           # only the two this test started
+            p.terminate()
+            p.wait(5)
+    assert bad == []
 
 
 def test_scrub_removes_paths_by_shape():
