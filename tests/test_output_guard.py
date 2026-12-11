@@ -22,6 +22,7 @@ ALLOW = {
     ("webgui.py", "open(final, 'xb')"): "GUI save; moves to _output in its own change",
     ("webgui.py", "shutil.copyfile(tpl['made'], dest)"): "GUI copy into a fresh temp folder",
     ("cli.py", "os.open(os.devnull, os.O_WRONLY)"): "points stdout at the null device",
+    ("cli.py", "open(os.devnull, 'w', encoding='utf-8')"): "main: stands in for a closed stdout/stderr; the null device, not a user file",
     ("export.py", "zipfile.ZipFile(fileobj, 'w', zipfile.ZIP_DEFLATED, compresslevel=_COMPRESSLEVEL)"): "fileobj is an open file object given by the caller",
     ("export.py", "self.zf.open(self._info(name), 'w', force_zip64=True)"): "ZipFile member writer, not a path",
     ("cli.py", "tmp.write_text(text, encoding='utf-8')"): "target-make: temp file + os.replace, replaces only a checked file",

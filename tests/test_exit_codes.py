@@ -359,6 +359,92 @@ def test_real_closed_pipe_exits_0_and_prints_nothing(argv):
     assert err == b""
 
 
+@pytest.fixture(scope="module")
+def many_findings(tmp_path_factory):
+    """A generated workbook whose audit prints far more than a pipe buffer holds (and exits 1)."""
+    src = Path(COFFEE).read_text(encoding="utf-8")
+    cols = "".join(f"<column name='[Unused {i}]' caption='Unused {i}' datatype='real' role='measure'>"
+                   f"<calculation class='tableau' formula='[Missing {i}] + 1' /></column>\n" for i in range(1500))
+    i = src.index("<datasource name='coffee'")
+    j = src.index(">", i) + 1
+    out = tmp_path_factory.mktemp("pipes") / "many.twb"
+    out.write_text(src[:j] + "\n" + cols + src[j:], encoding="utf-8")
+    return str(out)
+
+
+def _pipe_cases(many):
+    return [(["audit", many], 1), ([WENJIE, "overview", "-o", WENJIE], 5), (["audit", str(HERE / "no-such.twb")], 4)]
+
+
+def _closed_reader_run(argv, shared, instant):
+    """Run the CLI with a real pipe whose reader goes away; ``shared`` puts stderr on the same pipe (2>&1)."""
+    import os
+    import subprocess
+    r, w = os.pipe()
+    env = dict(os.environ, PYTHONPATH=str(HERE.parent) + os.pathsep + os.environ.get("PYTHONPATH", ""))
+    p = subprocess.Popen([sys.executable, "-m", "py_tbparse.cli", *map(str, argv)], env=env, stdout=w,
+                         stderr=w if shared else subprocess.PIPE)
+    os.close(w)
+    if not instant:
+        os.read(r, 10)
+    os.close(r)
+    err = b"" if shared else p.stderr.read()
+    if not shared:
+        p.stderr.close()
+    return p.wait(timeout=120), err
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="POSIX pipes")
+@pytest.mark.parametrize("shared", [False, True], ids=["stdout-only", "shared-2>&1"])
+@pytest.mark.parametrize("instant", [False, True], ids=["reads-10-bytes", "closes-at-once"])
+def test_real_closed_pipe_keeps_real_exit_code(many_findings, shared, instant):
+    for argv, expected in _pipe_cases(many_findings):
+        code, err = _closed_reader_run(argv, shared, instant)
+        assert code == expected, argv
+        assert b"Traceback" not in err and b"Exception ignored" not in err
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="POSIX descriptors")
+@pytest.mark.parametrize("closed", [1, 2], ids=["stdout-closed", "stderr-closed"])
+def test_real_closed_descriptor_keeps_real_exit_code(closed, tmp_path):
+    """The process starts with fd 1 or fd 2 closed (`>&-`, `2>&-`): sys.stdout/sys.stderr is None."""
+    import os
+    import subprocess
+    env = dict(os.environ, PYTHONPATH=str(HERE.parent) + os.pathsep + os.environ.get("PYTHONPATH", ""))
+
+    def close_it():
+        os.close(closed)
+
+    cases = [([WENJIE, "overview", "--nope"], 2), ([WENJIE, "overview", "-o", WENJIE], 5)]
+    for argv, expected in cases:
+        p = subprocess.run([sys.executable, "-m", "py_tbparse.cli", *map(str, argv)], env=env, preexec_fn=close_it,
+                           stdout=subprocess.PIPE if closed != 1 else None, stderr=subprocess.PIPE if closed != 2 else None,
+                           timeout=120)
+        assert p.returncode == expected, argv
+        assert b"Traceback" not in (p.stderr or b"")
+    # a crash (3): the table function blows up
+    code = ("import sys; from py_tbparse import cli\n"
+            "def boom(*a, **k): raise RuntimeError('boom')\n"
+            "cli.TABLE_SPECS['overview'] = boom\n"
+            f"sys.exit(cli.main([{WENJIE!r}, 'overview']))")
+    p = subprocess.run([sys.executable, "-c", code], env=env, preexec_fn=close_it,
+                       stdout=subprocess.PIPE if closed != 1 else None, stderr=subprocess.PIPE if closed != 2 else None,
+                       timeout=120)
+    assert p.returncode == 3
+    assert (p.stderr or b"").count(b"Traceback") <= 1
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="POSIX pipes")
+def test_real_open_shared_pipe_still_shows_stderr_messages(many_findings):
+    import subprocess
+    p = _run_cli(["audit", many_findings], stdout=subprocess.PIPE)
+    out, _ = p.communicate(timeout=120)
+    assert p.returncode == 1 and out
+    q = _run_cli([WENJIE, "overview", "-o", WENJIE], stdout=subprocess.PIPE)
+    out, err = q.communicate(timeout=60)
+    assert q.returncode == 5 and err.startswith(b"error:")
+
+
 @pytest.mark.skipif(sys.platform == "win32" or not Path("/dev/full").exists(), reason="needs /dev/full")
 def test_real_full_disk_is_3_with_one_error_line():
     with open("/dev/full", "wb") as full:
