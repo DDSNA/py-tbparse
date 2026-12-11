@@ -1,0 +1,41 @@
+<?xml version='1.0' encoding='utf-8' ?>
+<workbook version='18.1' xmlns:user='http://www.tableausoftware.com/xml/user'>
+  <datasources>
+    <datasource name='federated.demo' inline='true'>
+      <object-graph>
+        <objects>
+          <object id='Orders_1' caption='Orders'/>
+          <object id='Customers_2' caption='Customers'/>
+          <object id='Regions_3' caption='Regions'/>
+          <object id='Plain_4' caption='Plain'/>
+        </objects>
+        <relationships>
+          <relationship>
+            <expression op='='>
+              <expression op='[CustomerID]'/>
+              <expression op='[CustomerID]'/>
+            </expression>
+            <first-end-point object-id='Orders_1'/>
+            <second-end-point object-id='Customers_2' unique-key='true' guaranteed-value='true'/>
+          </relationship>
+          <relationship>
+            <expression op='='>
+              <expression op='[RegionID]'/>
+              <expression op='[RegionID]'/>
+            </expression>
+            <first-end-point object-id='Customers_2' unique-key='false'/>
+            <second-end-point object-id='Regions_3' unique-key='maybe' guaranteed-value='sometimes'/>
+          </relationship>
+          <relationship>
+            <expression op='='>
+              <expression op='[PlainID]'/>
+              <expression op='[PlainID]'/>
+            </expression>
+            <first-end-point object-id='Regions_3'/>
+            <second-end-point object-id='Plain_4'/>
+          </relationship>
+        </relationships>
+      </object-graph>
+    </datasource>
+  </datasources>
+</workbook>

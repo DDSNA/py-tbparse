@@ -299,3 +299,37 @@ def test_every_corpus_collection_has_a_row_in_either_spelling():
         plain += expected["plain"]
         prefixed += expected["prefixed"]
     assert (plain, prefixed) == (13, 18)
+
+
+def _cardinality_rows():
+    import os
+    from py_tbparse import TwbParser
+    path = os.path.join(os.path.dirname(__file__), "fixtures", "style", "relationship-cardinality.twb")
+    rels = TwbParser(path).get_relationships()
+    return {r["left_table"]: r for _, r in rels.iterrows()}
+
+
+def test_relationship_cardinality_and_integrity_columns():
+    rows = _cardinality_rows()
+    assert len(rows) == 3
+    r = rows["Orders"]
+    assert r["left_cardinality"] == ""
+    assert r["right_cardinality"] == "one"
+    assert r["cardinality"] == "unknown-to-one"
+    assert r["left_referential_integrity"] == ""
+    assert r["right_referential_integrity"] == "true"
+
+
+def test_relationship_cardinality_many_and_unknown_values_pass_through():
+    r = _cardinality_rows()["Customers"]
+    assert r["left_cardinality"] == "many"
+    assert r["right_cardinality"] == "maybe"
+    assert r["cardinality"] == "many-to-maybe"
+    assert r["right_referential_integrity"] == "sometimes"
+
+
+def test_relationship_cardinality_absent_is_empty():
+    r = _cardinality_rows()["Regions"]
+    for col in ("cardinality", "left_cardinality", "right_cardinality",
+                "left_referential_integrity", "right_referential_integrity"):
+        assert r[col] == ""

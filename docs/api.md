@@ -89,7 +89,7 @@ The class and its tables. More: [cli.md](cli.md) (the same tables on the command
 ## Joins, relationships and the graph
 
 - `extract_joins`: the joins.
-- `extract_relationships`: the relationships (Tableau 2020.2 and later).
+- `extract_relationships`: the relationships (Tableau 2020.2 and later). Besides the tables and fields it has `cardinality` (`one-to-many` style text) with `left_cardinality` and `right_cardinality` (`one`, `many` or empty) and `left_referential_integrity` and `right_referential_integrity` (the end point's `guaranteed-value` setting, `true` when set, otherwise empty). Empty means the workbook does not record the setting; any other value is passed through as written.
 - `infer_implicit_relationships`: guess relationships from matching field names.
 - `validate_relationships`: check the relationships; returns a dict, `strict=True` raises.
 - `to_dot`: the join and relationship graph as Graphviz DOT text.
