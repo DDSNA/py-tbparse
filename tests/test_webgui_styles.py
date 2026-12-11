@@ -352,3 +352,160 @@ def test_server_mode_works_without_paths_and_keeps_each_browsers_file_private(sh
     assert status == 200 and b"Acme Ramp" in data
     status, body, _ = _sreq(shared, "/style/plan", "POST", json.dumps({"path": "/etc/passwd"}), JSON_H, a)
     assert status == 400 and b"path" in body
+
+
+# ---- the Formatting card: /style/formats, /style/format-plan, /style/format-apply, /style/format-export ----
+
+FORMAT_SOURCE = STYLE / "format-source.twb"
+FORMAT_TARGET = STYLE / "format-target.twb"
+
+
+@pytest.fixture
+def target(tmp_path):
+    p = tmp_path / "target.twb"
+    shutil.copy(FORMAT_TARGET, p)
+    return p
+
+
+@pytest.fixture
+def source(tmp_path):
+    p = tmp_path / "source.twb"
+    shutil.copy(FORMAT_SOURCE, p)
+    return p
+
+
+def _upload_format(addr):
+    return _upload(addr, (STYLE / "format.style.json").read_bytes(), "format.style.json")
+
+
+def test_formats_endpoint_pages_and_counts(server, source):
+    _load(server, source)
+    status, data = _get(server, "/style/formats")
+    assert status == 200
+    assert len(data["rows"]) <= webgui.STYLE_PAGE and data["total"] >= len(data["rows"]) > 0
+    assert set(data["rows"][0]) == {"source", "section", "where", "attr", "scope", "value", "note"}
+    colours = [r for r in data["rows"] if r["attr"] == "background-color"]
+    assert colours and all(r["value"].startswith("#") for r in colours)
+    assert any("mixed" in m or "margin" in m for m in data["mixed"])
+    assert data["counts"]["fonts"] > 0
+    status, small = _get(server, "/style/formats?limit=5&offset=5")
+    assert len(small["rows"]) == 5 and small["offset"] == 5 and small["total"] == data["total"]
+    status, found = _get(server, "/style/formats?q=segoe")
+    assert 0 < found["matching"] < data["total"] and all("segoe" in str(r).lower() for r in found["rows"])
+
+
+def test_format_plan_needs_a_style_with_formatting(server, target):
+    _load(server, target)
+    status, data = _postj(server, "/style/format-plan", {})
+    assert status == 400 and data["error"] == "Add a .style.json with formatting first."
+    status, up = _upload_format(server)
+    assert status == 200 and up["file"]["has_formatting"] is True
+    status, data = _postj(server, "/style/format-plan", {})
+    assert status == 200 and data["counts"].get("add", 0) > 0
+    assert set(data["rows"][0]) == {"scope", "target", "where", "attr", "current", "new", "action", "reason"}
+    status, up = _upload(server, (STYLE / "Preferences.tps").read_bytes(), "Preferences.tps")
+    assert status == 200 and up["file"]["has_formatting"] is False
+    status, data = _postj(server, "/style/format-plan", {})
+    assert status == 400 and "formatting" in data["error"]
+    assert _post(server, "/style/format-apply", {})[0] == 400
+
+
+def test_a_palette_only_style_file_is_not_formatting(server, wb):
+    _load(server, wb)
+    status, up = _upload(server, _style_file(wb), "p.style.json")
+    assert status == 200 and up["file"]["has_formatting"] is False
+    assert _postj(server, "/style/format-plan", {})[0] == 400
+
+
+def test_format_plan_default_is_skip_and_force_off(server, target):
+    _load(server, target)
+    _upload_format(server)
+    status, data = _postj(server, "/style/format-plan", {})
+    assert status == 200 and data["blocked"] is False
+    assert not data["counts"].get("force") and not data["counts"].get("fail")
+    assert data["counts"].get("skip", 0) > 0                      # the target's explicit title font is kept
+    scopes = {r["scope"] for r in _postj(server, "/style/format-plan", {"limit": 100})[1]["rows"]}
+    assert scopes <= {"workbook", "dashboards"}
+    status, forced = _postj(server, "/style/format-plan", {"force": True})
+    assert forced["counts"].get("force", 0) > 0 and not forced["counts"].get("skip")
+    status, failing = _postj(server, "/style/format-plan", {"on_clash": "fail"})
+    assert failing["blocked"] is True and failing["counts"]["fail"] > 0
+    status, page = _postj(server, "/style/format-plan", {"offset": 2, "limit": 3})
+    assert len(page["rows"]) == 3 and page["offset"] == 2 and page["total"] == data["total"]
+
+
+def test_format_apply_downloads_bytes_and_writes_nothing(server, target, tmp_path):
+    _load(server, target)
+    _upload_format(server)
+    before = _sha(target)
+    names = sorted(p.name for p in tmp_path.iterdir())
+    status, data, headers = _post(server, "/style/format-apply", {})
+    assert status == 200 and int(headers["X-Style-Applied"]) > 0
+    assert "target_styled.twb" in headers["Content-Disposition"]
+    out = tmp_path / "result.twb"
+    out.write_bytes(data)
+    assert TwbParser(str(out)) is not None and data != target.read_bytes()
+    assert _sha(target) == before
+    assert sorted(p.name for p in tmp_path.iterdir()) == sorted(names + ["result.twb"])
+    status, blocked, _ = _post(server, "/style/format-apply", {"on_clash": "fail"})
+    assert status == 409
+
+
+@pytest.mark.parametrize("route", ["/style/format-plan", "/style/format-apply", "/style/format-export"])
+@pytest.mark.parametrize("key", ["path", "output_path", "unknown_key"])
+def test_format_keys_are_whitelisted(server, target, route, key):
+    _load(server, target)
+    status, data, _ = _post(server, route, {key: "/tmp/x"})
+    assert status == 400 and key.encode() in data
+
+
+@pytest.mark.parametrize("payload", [{"scopes": "workbook"}, {"scopes": ["nope"]}, {"scopes": []}, {"force": "yes"},
+                                     {"on_clash": "rename"}])
+def test_format_payloads_are_checked(server, target, payload):
+    _load(server, target)
+    _upload_format(server)
+    assert _post(server, "/style/format-plan", payload)[0] == 400
+
+
+def test_force_with_fail_is_refused(server, target):
+    _load(server, target)
+    _upload_format(server)
+    for route in ("/style/format-plan", "/style/format-apply"):
+        status, data, _ = _post(server, route, {"force": True, "on_clash": "fail"})
+        assert status == 400 and b"contradict" in data
+
+
+def test_format_export_is_a_v2_style_file(server, source):
+    _load(server, source)
+    status, data, headers = _post(server, "/style/format-export", {"name": "My house style"})
+    assert status == 200 and "My_house_style.style.json" in headers["Content-Disposition"]
+    style = webgui._style._check_style(json.loads(data))
+    assert style["version"] == 2 and style["fonts"] and style["dashboard"]
+    status, data, _ = _post(server, "/style/format-export", {"scopes": ["workbook"]})
+    assert not json.loads(data)["dashboard"]
+    assert _post(server, "/style/format-export", {"scopes": ["sheet"]})[0] == 400
+
+
+def test_replacing_or_clearing_the_upload_drops_the_style_too(server, target):
+    _load(server, target)
+    _upload_format(server)
+    assert webgui._sty_state()["style"] is not None
+    _upload(server, (STYLE / "Preferences.tps").read_bytes(), "Preferences.tps")
+    assert webgui._sty_state()["style"] is None
+    _upload_format(server)
+    assert _postj(server, "/style/clear", {})[1] == {"ok": True}
+    assert _postj(server, "/style/format-plan", {})[0] == 400
+    _upload_format(server)
+    _load(server, target)
+    assert _postj(server, "/style/format-plan", {})[0] == 400
+
+
+def test_style_from_bytes():
+    from py_tbparse import style_from_bytes
+    raw = (STYLE / "format.style.json").read_bytes()
+    assert style_from_bytes(raw, "x.style.json")["version"] == 2
+    assert style_from_bytes(b"\xef\xbb\xbf" + raw, "x.style.json")["version"] == 2
+    with pytest.raises(Exception, match="palettes only"):
+        style_from_bytes(b"<x/>", "x.tps")
+    with pytest.raises(Exception):
+        style_from_bytes(b"{}", "x.style.json")

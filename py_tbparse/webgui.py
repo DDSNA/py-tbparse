@@ -195,6 +195,9 @@ _STYLE_KEYS = {
     "/style/plan": frozenset({"on_clash", "offset", "limit"}),
     "/style/add": frozenset({"on_clash"}),
     "/style/clear": frozenset(),
+    "/style/format-plan": frozenset({"scopes", "force", "on_clash", "offset", "limit"}),
+    "/style/format-apply": frozenset({"scopes", "force", "on_clash"}),
+    "/style/format-export": frozenset({"scopes", "name"}),
 }
 _COPY_KEYS = {
     "/copy/slice-plan": frozenset({"dashboards", "strict", "prune", "offset", "limit"}),
@@ -1166,7 +1169,7 @@ _CHIPS_SHOWN = 40
 
 def _sty_state() -> dict:
     if _STATE["sty"] is None:
-        _STATE["sty"] = {"records": None, "summary": None}
+        _STATE["sty"] = {"records": None, "summary": None, "style": None}
     return _STATE["sty"]
 
 
@@ -1268,6 +1271,102 @@ def _style_add(payload: dict) -> tuple[bytes, str, dict]:
     data = _style.build_with_palettes(parser, records, on_clash=_style_policy(payload), report=report)
     ext = os.path.splitext(str(parser.twbx_path or parser.path))[1] or ".twb"
     return data, f"{_workbook_stem()}_palettes{ext}", report
+
+
+# ---- the Formatting card: fonts, workbook rules, dashboard roles and sheet defaults ----
+# Same rules as the palettes: bytes in, bytes out, no path, nothing written on the server. The uploaded style file's
+# checked dict is kept next to the palette records (`_sty_state()["style"]`); it is dropped with them.
+_FORMAT_DEFAULT_SCOPES = ["workbook", "dashboards"]
+
+
+def _style_scopes(value) -> tuple:
+    if value is None:
+        value = _FORMAT_DEFAULT_SCOPES
+    if not isinstance(value, list) or not value or not all(isinstance(x, str) for x in value):
+        raise UsageError("scopes must be a list of names")
+    bad = [x for x in value if x not in _style.FORMAT_SCOPES]
+    if bad:
+        raise UsageError(f"scopes: use {', '.join(_style.FORMAT_SCOPES)}")
+    return tuple(x for x in _style.FORMAT_SCOPES if x in value)
+
+
+def _style_format_opts(payload: dict) -> dict:
+    force = payload.get("force", False)
+    if not isinstance(force, bool):
+        raise UsageError("force must be true or false")
+    policy = payload.get("on_clash", "skip")
+    if policy not in _style.FORMAT_CLASH_POLICIES:
+        raise UsageError(f"on_clash: use {', '.join(_style.FORMAT_CLASH_POLICIES)}")
+    if force and policy == "fail":
+        raise UsageError("force and on_clash='fail' contradict each other: --force replaces what --on-clash fail refuses")
+    return {"scopes": _style_scopes(payload.get("scopes")), "force": force, "on_clash": policy}
+
+
+def _style_formatting_loaded() -> dict:
+    style = _sty_state()["style"]
+    if style is None or not any(style.get(k) for k in _style.FORMAT_SECTIONS):
+        raise UsageError("Add a .style.json with formatting first.")
+    return style
+
+
+def _has_formatting(style: dict) -> bool:
+    return any(style.get(k) for k in _style.FORMAT_SECTIONS)
+
+
+def _style_formats_answer(qs: dict) -> dict:
+    parser = _STATE["parser"]
+    scopes = _style.FORMAT_SCOPES
+    report: dict = {}
+    _style.extract_style(parser, scopes=scopes, palettes=False, report=report)
+    table = _style.format_table(parser, scopes=scopes).fillna("")
+    text = (qs.get("q") or [""])[0].strip().lower()
+    if text:
+        hay = table[["section", "where", "attr", "value", "note"]].astype(str).agg(" ".join, axis=1).str.lower()
+        rows = table[hay.str.contains(text, regex=False)]
+    else:
+        rows = table
+    offset, limit = _sty_page(qs, lambda k, d: (qs.get(k) or [d])[0])
+    return {
+        "total": int(len(table)), "matching": int(len(rows)), "offset": offset, "limit": limit,
+        "rows": rows.iloc[offset:offset + limit].to_dict(orient="records"),
+        "mixed": report.get("mixed", [])[:STYLE_PAGE], "counts": report.get("counts", {}),
+    }
+
+
+def _style_format_plan(payload: dict) -> dict:
+    opts = _style_format_opts(payload)
+    style = _style_formatting_loaded()
+    plan = _style.plan_style(_STATE["parser"], style, **opts).fillna("")
+    offset, limit = _sty_page(payload, payload.get)
+    counts = {a: int(n) for a, n in plan["action"].value_counts().items()}
+    records = plan.to_dict(orient="records")
+    return {
+        "counts": counts, "total": int(len(plan)), "offset": offset, "limit": limit,
+        "rows": plan.iloc[offset:offset + limit].to_dict(orient="records"),
+        "blocked": bool(counts.get("fail")), "boilerplate_kept": _style._boilerplate_kept(records),
+        "will_apply": counts.get("add", 0) + counts.get("force", 0), "warnings": _style.style_warnings(style)[:20],
+    }
+
+
+def _style_format_apply(payload: dict) -> tuple[bytes, str, dict]:
+    parser = _STATE["parser"]
+    opts = _style_format_opts(payload)
+    report: dict = {}
+    data = _style.build_styled(parser, _style_formatting_loaded(), report=report, **opts)
+    ext = os.path.splitext(str(parser.twbx_path or parser.path))[1] or ".twb"
+    return data, f"{_workbook_stem()}_styled{ext}", report
+
+
+def _style_format_export(payload: dict) -> tuple[bytes, str]:
+    name = payload.get("name") or ""
+    if not isinstance(name, str):
+        raise UsageError("name must be text")
+    if len(name) > MAX_NAME:
+        raise UsageError(f"'name' is longer than {MAX_NAME} characters")
+    scopes = _style_scopes(payload.get("scopes") if "scopes" in payload else list(_style.FORMAT_SCOPES))
+    style = _style.extract_style(_STATE["parser"], scopes=scopes, name=name or None)
+    text = json.dumps(style, indent=2, ensure_ascii=False, sort_keys=True) + "\n"
+    return text.encode("utf-8"), _style_filename(name or _workbook_stem(), "style")
 
 
 # ---- the Copy view (/copy/*) ----
@@ -1735,6 +1834,16 @@ class Handler(BaseHTTPRequestHandler):
                 self._fail(e, "could not read the workbook's palettes")
             return
 
+        if parsed.path == "/style/formats":
+            if _STATE["parser"] is None:
+                self._send_json({"error": "No workbook loaded"}, 400)
+                return
+            try:
+                self._send_json(_style_formats_answer(qs))
+            except Exception as e:
+                self._fail(e, "could not read the workbook's formats")
+            return
+
         if parsed.path == "/style/state":
             st = _STATE["sty"]
             self._send_json({"file": st.get("summary") if st else None})
@@ -2089,15 +2198,19 @@ class Handler(BaseHTTPRequestHandler):
         raw = self.rfile.read(length)
         try:
             records = _style.palettes_from_bytes(raw, name)
+            style = None if name.lower().endswith(".tps") else _style.style_from_bytes(raw, name)
         except Exception as e:
             self._fail(e, "could not read the palette file", status=400, prefix=not isinstance(e, ValueError))
             return
         usable = [r for r in records if r["status"] in ("ok", "warning")]
-        summary = {"file": name, "palettes": len(records), "usable": len(usable),
+        formatting = style is not None and _has_formatting(style)
+        summary = {"file": name, "palettes": len(records), "usable": len(usable), "has_formatting": formatting,
                    "invalid": sum(1 for r in records if r["status"] == "invalid"),
-                   "problems": _style.palette_problems(records)[:100] if records else ["no palette found in this file"]}
+                   "problems": _style.palette_problems(records)[:100] if records else
+                   ([] if formatting else ["no palette found in this file"])}
         st = _sty_state()
         st["records"] = records
+        st["style"] = style
         st["summary"] = summary
         self._send_json({"ok": True, "file": summary})
 
@@ -2115,6 +2228,17 @@ class Handler(BaseHTTPRequestHandler):
                 self._send_json({"ok": True})
             elif path == "/style/plan":
                 self._send_json(_style_plan(payload))
+            elif path == "/style/format-plan":
+                self._send_json(_style_format_plan(payload))
+            elif path == "/style/format-apply":
+                data, filename, report = _style_format_apply(payload)
+                applied = sum(c["applied"] for c in report["counts"].values())
+                self._send(200, data, "application/octet-stream", {
+                    "Content-Disposition": _attachment(filename), "X-Style-Applied": str(applied),
+                    "Access-Control-Expose-Headers": "X-Style-Applied, Content-Disposition"})
+            elif path == "/style/format-export":
+                data, filename = _style_format_export(payload)
+                self._send(200, data, "application/json; charset=utf-8", {"Content-Disposition": _attachment(filename)})
             elif path == "/style/export":
                 data, filename = _style_export(payload)
                 ctype = "application/xml; charset=utf-8" if filename.endswith(".tps") else "application/json; charset=utf-8"

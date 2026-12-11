@@ -50,7 +50,7 @@ release may rename, move or change them, with a note in the release notes.
 `palette_records`, `palettes_from_bytes`, `palettes_table`, `plan_import`, `plan_palette_import`,
 `plan_style`, `prune`, `prune_doc`, `read_data`, `read_many`, `read_palettes`, `resolve_apply`, `run_rules`,
 `sanitize`, `save_library`, `save_scaffold`, `save_style`, `scan_folder`, `slice_doc`, `slice_workbook`,
-`style_warnings`, `suggest_field_renames`, `suggest_mapping`, `suggest_renames`, `template_markdown`,
+`style_from_bytes`, `style_warnings`, `suggest_field_renames`, `suggest_mapping`, `suggest_renames`, `template_markdown`,
 `template_update_report`, `to_dot`, `tps_bytes`, `twbx_extract_files`, `twbx_list`, `update_from_answers`,
 `validate_relationships`, `validate_workbook`, `workbook_markdown`, `zone_kind`
 
@@ -215,6 +215,7 @@ Read, check and copy custom colour palettes (`Preferences.tps`, workbooks, style
 - `make_style`: a style dict holding palettes and, optionally, `fonts`, `workbook_rules`, `dashboard` and `sheet_defaults` (version 2 when any of them is filled, else version 1).
 - `extract_style`: the name-free fonts, workbook style rules and dashboard zone styles by role of a workbook, as a style dict (reads only; `scopes=(..., "sheets")` also reads the name-free sheet formats into `sheet_defaults`).
 - `format_table`: one row per format found in a workbook, style dict or style file.
+- `style_from_bytes`: the checked style dict from uploaded `*.style.json` bytes (a `.tps` is refused: palettes only).
 - `style_warnings`: things worth a look in a style, for example a font that may not exist on the target machine.
 - `plan_style`: what applying a style's fonts and formatting to a workbook would do, one row per format (add, same, skip, force, unsupported); writes nothing.
 - `build_styled`: the bytes of a copy of a workbook with the style's workbook-level fonts and rules written on it; a format the target already has is kept unless `force`.
