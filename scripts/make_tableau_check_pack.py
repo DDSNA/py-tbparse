@@ -74,6 +74,8 @@ def steps(out: Path) -> list[tuple[str, list[str]]]:
         ("42-fonts.twb", ["style", "apply", STYLE, BARE, "--scope", "workbook", "--write", "-o", o(out / "42-fonts.twb")]),
         ("43-dashboard-roles.twb", ["style", "apply", STYLE, BARE, "--scope", "dashboards", "--write",
                                     "-o", o(out / "43-dashboard-roles.twb")]),
+        ("45-sheet-formats.twb", ["style", "apply", STYLE, BARE, "--scope", "sheets", "--write",
+                                  "-o", o(out / "45-sheet-formats.twb")]),
         ("44-fonts-keep.twb", ["style", "apply", STYLE, TARGET, "--scope", "workbook", "--write",
                                "-o", o(out / "44-fonts-keep.twb")]),
         ("44-fonts-force.twb", ["style", "apply", STYLE, TARGET, "--scope", "workbook", "--force", "--write",

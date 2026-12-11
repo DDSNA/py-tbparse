@@ -192,8 +192,6 @@ def test_extract_no_invention():
     assert format_table(BARE).empty
     assert extract_style(SRC, scopes=("workbook",))["dashboard"] == {}
     assert extract_style(SRC, scopes=("dashboards",))["fonts"] == {}
-    with pytest.raises(StyleError, match="WP7-2d"):
-        extract_style(SRC, scopes=("sheets",))
     with pytest.raises(StyleError, match="unknown scope"):
         extract_style(SRC, scopes=("everything",))
     with pytest.raises(StyleError, match="extract_style reads"):
@@ -319,7 +317,7 @@ def test_cli_extract(tmp_path, capsys):
     assert cli.main(["style", "extract", SRC, "-o", str(out), "--overwrite", "--scope", "workbook", "--no-palettes"]) == 0
     assert load_style(out)["dashboard"] == {}
     assert cli.main(["style", "extract", SRC, "-o", str(tmp_path / "x.json")]) == 2
-    assert cli.main(["style", "extract", SRC, "-o", str(tmp_path / "s.style.json"), "--scope", "sheets"]) == 4
+    assert cli.main(["style", "extract", SRC, "-o", str(tmp_path / "s.style.json"), "--scope", "bogus"]) == 4
     assert cli.main(["style", "extract", SRC, "-o", str(tmp_path / "d.style.json"), "--dashboard", "Nope"]) == 4
     assert not (tmp_path / "d.style.json").exists() and not (tmp_path / "s.style.json").exists()
     assert cli.main(["style", "extract", str(tmp_path / "missing.twb"), "-o", str(tmp_path / "m.style.json")]) == 4
@@ -366,3 +364,85 @@ def test_cli_check_v2(tmp_path, capsys):
     assert "warning: fonts/all: font family 'Segoe UI'" in cap.out and "no problems found" in cap.err
     assert cli.main(["style", "check", str(BAD_V2)]) == 1
     assert "footer" in capsys.readouterr().out
+
+
+# ---------------------------------------------------------------- WP7-2d: sheets scope --
+
+def test_extract_sheet_defaults():
+    rep = {}
+    style = extract_style(SRC, scopes=("sheets",), palettes=False, report=rep)
+    assert style["sheet_defaults"] == [{"element": "header", "formats": [{"attr": "font-weight", "value": "bold"}]}]
+    assert style["fonts"] == {} and style["workbook_rules"] == [] and style["dashboard"] == {}
+    assert rep["field_skipped"] == ["sheet Sheet 1: label/font-size"]
+    assert rep["unsupported"] == ["sheet Sheet 1: label/line-visibility"]
+    assert rep["counts"]["sheet_defaults"] == 1
+    assert "field" not in json.dumps(style["sheet_defaults"])
+    # not read unless asked for, and `dashboard=` does not narrow sheets
+    assert extract_style(SRC, palettes=False)["sheet_defaults"] == []
+    assert extract_style(SRC, scopes=("sheets",), dashboard="setTest", palettes=False)["sheet_defaults"] == style["sheet_defaults"]
+    assert extract_style(BARE, scopes=("sheets",), palettes=False)["version"] == 1
+
+
+def _two_sheets(tmp_path, first, second):
+    """A copy of the bare workbook whose two sheets get the given `(element, attr, value, scope)` formats."""
+    doc = etree.parse(BARE)
+    for ws, formats in zip(doc.xpath("/workbook/worksheets/worksheet"), (first, second)):
+        style_el = ws.find("table/style")
+        for element, attr, value, scope in formats:
+            rule = style_el.find(f"style-rule[@element='{element}']")
+            if rule is None:
+                rule = etree.SubElement(style_el, "style-rule", element=element)
+            f = etree.SubElement(rule, "format", attr=attr, value=value)
+            if scope:
+                f.set("scope", scope)
+    path = tmp_path / "two.twb"
+    path.write_bytes(etree.tostring(doc, xml_declaration=True, encoding="utf-8"))
+    return str(path)
+
+
+def test_extract_sheets_modal_mixed_and_scopes(tmp_path):
+    wb = _two_sheets(tmp_path, [("header", "font-size", "9", ""), ("header", "font-size", "12", "rows")],
+                     [("header", "font-size", "9", ""), ("cell", "text-align", "right", "")])
+    rep = {}
+    style = extract_style(wb, scopes=("sheets",), palettes=False, report=rep)
+    by = {r["element"]: r["formats"] for r in style["sheet_defaults"]}
+    assert by["header"] == [{"attr": "font-size", "value": "9"}, {"attr": "font-size", "value": "12", "scope": "rows"}]
+    assert by["cell"] == [{"attr": "text-align", "value": "right"}]
+    assert rep["mixed"] == []
+    wb2 = _two_sheets(tmp_path, [("header", "font-size", "9", "")], [("header", "font-size", "11", "")])
+    rep = {}
+    extract_style(wb2, scopes=("sheets",), palettes=False, report=rep)
+    assert rep["mixed"] == ["sheet header/font-size: 9, 11"]
+    problems = check_style_file(_write(tmp_path, sheet_defaults=style["sheet_defaults"]))
+    assert [p for p in problems if not p.startswith("warning:")] == []
+
+
+def test_extract_never_reads_panes_or_title_runs():
+    style = extract_style(SRC, scopes=("sheets",), palettes=False)
+    text = json.dumps(style)
+    assert "Selection" not in text and "mark" not in text
+
+
+def test_extract_sheets_flagged_blocks_are_not_read(tmp_path):
+    doc = etree.parse(BARE)
+    table = doc.xpath("/workbook/worksheets/worksheet/table")[0]
+    flagged = etree.Element("_.fcp.SomeFlag.true...style")
+    rule = etree.SubElement(flagged, "_.fcp.SomeFlag.true...style-rule", element="header")
+    etree.SubElement(rule, "format", attr="font-weight", value="bold")
+    table.find("style").addprevious(flagged)
+    path = tmp_path / "flag.twb"
+    path.write_bytes(etree.tostring(doc, xml_declaration=True, encoding="utf-8"))
+    rep = {}
+    assert "sheet_defaults" not in extract_style(str(path), scopes=("sheets",), palettes=False, report=rep)
+    assert rep["counts"]["sheet_defaults"] == 0
+
+
+def test_cli_extract_and_show_sheets(tmp_path, capsys):
+    out = tmp_path / "s.style.json"
+    assert cli.main(["style", "extract", SRC, "-o", str(out), "--scope", "sheets", "--no-palettes"]) == 0
+    err = capsys.readouterr().err
+    assert "1 sheet format(s)" in err and "nothing to extract" not in err
+    assert load_style(out)["sheet_defaults"][0]["element"] == "header"
+    assert cli.main(["style", "show", SRC, "--what", "formats", "--scope", "sheets", "--format", "json"]) == 0
+    rows = json.loads(capsys.readouterr().out)
+    assert [(r["section"], r["where"], r["attr"], r["value"]) for r in rows] == [("sheet_defaults", "header", "font-weight", "bold")]

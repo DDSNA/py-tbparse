@@ -1037,7 +1037,7 @@ def build_style_arg_parser() -> argparse.ArgumentParser:
     sh.add_argument("--what", choices=("palettes", "formats", "all"), default="palettes",
                     help="palettes (default), formats (fonts, workbook rules, dashboard roles; no .tps) or all")
     sh.add_argument("--scope", default="workbook,dashboards", metavar="LIST",
-                    help="with --what formats on a workbook: workbook,dashboards (default both)")
+                    help="with --what formats on a workbook: workbook,dashboards,sheets (default workbook,dashboards)")
 
     xt = sub.add_parser(
         "extract", help="save the name-free fonts, workbook rules and dashboard zone styles of SRC as a style file",
@@ -1050,7 +1050,7 @@ def build_style_arg_parser() -> argparse.ArgumentParser:
     xt.add_argument("--output", "-o", required=True, help="OUT.style.json (a new file)")
     xt.add_argument("--dashboard", metavar="NAME", help="take dashboard styles from this dashboard only")
     xt.add_argument("--scope", default="workbook,dashboards", metavar="LIST",
-                    help="workbook,dashboards (default both); sheets is not available yet")
+                    help="workbook,dashboards,sheets (default workbook,dashboards); sheets reads every worksheet's name-free table style")
     xt.add_argument("--no-palettes", action="store_true", help="leave the palettes out")
     xt.add_argument("--name", help="name stored in the style file (default: the workbook's name)")
     xt.add_argument("--overwrite", action="store_true", help="replace the output if it exists (never an input)")
@@ -1085,14 +1085,14 @@ def build_style_arg_parser() -> argparse.ArgumentParser:
         description="Without --write nothing is written. With --write a new file is written next to TARGET (or at "
                     "--output): never over the input and never over an existing file unless --overwrite. A format "
                     "the target already has is kept (even Tableau's own defaults) unless --force. This writes "
-                    "the workbook and dashboard scopes; sheet formatting in the style file is listed "
-                    "as unsupported. Exit codes: 4 error, 5 output exists or, under --on-clash fail, a format that would be kept; "
+                    "the workbook and dashboard scopes by default; sheet formats (sheet_defaults) are written only "
+                    "with --scope sheets. Exit codes: 4 error, 5 output exists or, under --on-clash fail, a format that would be kept; "
                     "7 something was unsupported but the rest was written.",
     )
     ap_apply.add_argument("style", metavar="STYLE", help="a .style.json, or a .twb/.twbx whose formatting is extracted")
     ap_apply.add_argument("target", metavar="TARGET", help=".twb or .twbx to restyle (it is not modified)")
     ap_apply.add_argument("--scope", default="workbook,dashboards", metavar="LIST",
-                     help="workbook,dashboards,sheets (default workbook,dashboards); sheets is not written yet")
+                     help="workbook,dashboards,sheets (default workbook,dashboards); sheet formats are written only with sheets")
     ap_apply.add_argument("--dashboard", action="append", default=[], metavar="NAME", help="only this dashboard of the target (repeatable, exact name)")
     ap_apply.add_argument("--sheet", action="append", default=[], metavar="NAME", help="only this sheet of the target (repeatable, exact name)")
     ap_apply.add_argument("--on-clash", choices=("skip", "fail"), default=None,
@@ -1137,11 +1137,11 @@ def _run_style(argv: list[str]) -> int:
             print(f"wrote {out}", file=sys.stderr)
             print(f"read {c['fonts']} font format(s), {c['workbook_rules']} workbook rule format(s), "
                   f"{c['dashboard_roles']} dashboard role format(s), {c['dashboard_rules']} dashboard rule "
-                  f"format(s), {c['palettes']} palette(s)", file=sys.stderr)
+                  f"format(s), {c['sheet_defaults']} sheet format(s), {c['palettes']} palette(s)", file=sys.stderr)
             print(f"not read: {c['field_skipped']} bound to a field, {c['encoding_skipped']} colour encoding(s), "
                   f"{c['fcp_skipped']} feature-flag element(s), {c['unsupported']} outside the whitelist",
                   file=sys.stderr)
-            if not any(c[k] for k in ("fonts", "workbook_rules", "dashboard_roles", "dashboard_rules", "palettes")):
+            if not any(c[k] for k in ("fonts", "workbook_rules", "dashboard_roles", "dashboard_rules", "sheet_defaults", "palettes")):
                 print("nothing to extract: the workbook has no such formatting (no defaults were invented)", file=sys.stderr)
             for m in rep["mixed"]:
                 print(f"mixed (the most frequent value was kept): {m}", file=sys.stderr)

@@ -219,8 +219,14 @@ def test_sheet_copy_partial_refusal_is_7(tmp_path, capsys):
 
 
 def test_style_apply_partial_is_7(tmp_path):
+    from lxml import etree
+    tree = etree.parse(str(STYLE / "format-bare.twb"))
+    for z in tree.xpath("//dashboard//zone[@type-v2='title']"):      # a dashboard without a title zone: no target
+        z.getparent().remove(z)
+    wb = tmp_path / "no-title.twb"
+    wb.write_bytes(etree.tostring(tree, xml_declaration=True, encoding="utf-8"))
     out = tmp_path / "o.twb"
-    assert code_of(["style", "apply", str(STYLE / "format.style.json"), str(STYLE / "format-bare.twb"), "--scope", "workbook,sheets", "--write",
+    assert code_of(["style", "apply", str(STYLE / "format.style.json"), str(wb), "--scope", "workbook,dashboards,sheets", "--write",
                     "-o", str(out)]) == 7
     assert out.exists() and not ROWS[row("style apply")][7].lower().startswith("not used")
 
