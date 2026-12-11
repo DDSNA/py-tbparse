@@ -1172,7 +1172,7 @@ STYLED_SUFFIX = "_styled"
 
 # Children of `<workbook>` that the XSD puts before the workbook `<style>` (WorkbookFile-CT).
 _BEFORE_STYLE = ("document-format-change-manifest", "repository-location", "preferences", "style-theme")
-_NOT_BUILT = {"sheets": "WP7-2d"}
+_NOT_BUILT = {"sheets": "WP7-2d"}  # scopes accepted but not written yet
 # Values Tableau writes on its own (docs/wp7-style-plan-slice2.md s.2); information only, they still count as explicit.
 _BOILERPLATE = frozenset(("margin 4", "border-style none", "border-width 0", "padding 0"))
 
@@ -1258,6 +1258,38 @@ def _clash_row(row: dict, current: str, force: bool, on_clash: str, same_reason:
         row.update(action="fail" if on_clash == "fail" else "skip", reason=kept_reason)
 
 
+def _flagged_in(parent, block: str, rule: Optional[str], attr: str, element: Optional[str] = None, scope: str = "") -> list:
+    """Name-free formats for one key inside the feature-flagged `<_.fcp.X...{block}>` children of `parent`
+    (`block` is `style` or `zone-style`; `rule` is `style-rule` for a style block, None for a zone-style)."""
+    found = []
+    for blk in parent:
+        if not (isinstance(blk.tag, str) and blk.tag.startswith(_FCP) and _local(blk.tag) == block):
+            continue
+        holders = [blk] if rule is None else [r for r in blk if _local(r.tag) == rule and r.get("element") == element]
+        for h in holders:
+            for f in h:
+                if (_local(f.tag) == "format" and f.get("attr") == attr and f.get("field") is None
+                        and (f.get("scope") or "") == scope):
+                    found.append(f)
+    return found
+
+
+def _flagged_row(row: dict, found: list, force: bool, on_clash: str, what: str) -> bool:
+    """Decide a row from formats that live in a feature-flagged block (explicit, never edited). True when decided;
+    False when `--force` should add a plain format beside the flagged one."""
+    current = found[0].get("value") or ""
+    row["current"] = current
+    if _same_value(current, row["new"]):
+        row.update(action="same", reason=f"the {what}'s feature-flagged block already has this value")
+        return True
+    if force:
+        return False
+    row.update(action="fail" if on_clash == "fail" else "skip",
+               reason=f"the {what}'s feature-flagged block already sets this format; kept "
+                      "(--force adds a plain format beside it)")
+    return True
+
+
 def _dashboard_rows(doc, style: dict, dashboards, force: bool, on_clash: str) -> list:
     """One plan row per (dashboard, zone, attr) for roles and per (dashboard, element, attr, scope) for rules."""
     role_wants, rule_wants = _dashboard_wants(style)
@@ -1291,7 +1323,10 @@ def _dashboard_rows(doc, style: dict, dashboards, force: bool, on_clash: str) ->
                     row = dict(base, where=f"{role} zone {zid}", attr=attr, current="", new=value, _zone=z_index)
                     found = [f for f in z.findall("zone-style/format")
                              if f.get("attr") == attr and f.get("field") is None]
-                    if not found:
+                    flagged = [] if found else _flagged_in(z, "zone-style", None, attr)
+                    if flagged and _flagged_row(row, flagged, force, on_clash, "zone"):
+                        pass
+                    elif not found:
                         row.update(action="add", reason="not in the zone" if z.find("zone-style") is not None
                                    else "not in the zone; the zone has no zone-style, one is created")
                     else:
@@ -1308,7 +1343,10 @@ def _dashboard_rows(doc, style: dict, dashboards, force: bool, on_clash: str) ->
                        _element=element, _fscope=fscope)
             found = [f for f in db.xpath("style/style-rule[@element=$e]/format[@attr=$a]", e=element, a=attr)
                      if f.get("field") is None and (f.get("scope") or "") == fscope]
-            if not found:
+            flagged = [] if found else _flagged_in(db, "style", "style-rule", attr, element, fscope)
+            if flagged and _flagged_row(row, flagged, force, on_clash, "dashboard"):
+                pass
+            elif not found:
                 if not has_style:
                     reason = "not in the dashboard; it has no <style>, one is created"
                 elif db.xpath("style/style-rule[@element=$e]", e=element) or element in made:
@@ -1436,12 +1474,11 @@ def _plan_formats(doc, style: dict, scopes, dashboards, sheets, force: bool, on_
             rows.append(row)
     if "dashboards" in scopes:
         rows += _dashboard_rows(doc, style, dashboards, force, on_clash)
-    for scope in ("sheets",):
-        if scope in scopes:
-            for where, attr, value in _unbuilt_wants(style, scope):
-                rows.append({"scope": scope, "target": "", "where": where, "attr": attr, "current": "", "new": value,
-                             "action": "unsupported",
-                             "reason": f"writing {scope} formatting is not built yet ({_NOT_BUILT[scope]})"})
+    if "sheets" in scopes:
+        for where, attr, value in _unbuilt_wants(style, "sheets"):
+            rows.append({"scope": "sheets", "target": "", "where": where, "attr": attr, "current": "", "new": value,
+                         "action": "unsupported",
+                         "reason": f"writing sheets formatting is not built yet ({_NOT_BUILT['sheets']})"})
     return rows
 
 

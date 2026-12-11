@@ -770,3 +770,31 @@ def test_cli_prints_boilerplate_line(tmp_path, capsys):
     assert cli.main(["style", "apply", str(sty), path, "--scope", "dashboards", "--write", "-o", str(tmp_path / "o.twb")]) == 0
     err = capsys.readouterr().err
     assert "1 of the kept formats are values Tableau writes by default (margin 4, no border); --force replaces them" in err
+
+
+def _flag(tag):
+    return "_.fcp.Test.false..." + tag
+
+
+def test_feature_flagged_dashboard_formats_count_as_explicit(tmp_path):
+    def flagged(tree):
+        db = tree.xpath("//dashboard")[0]
+        blk = etree.SubElement(db, _flag("style"))          # position is irrelevant to the planner
+        rule = etree.SubElement(blk, _flag("style-rule"), element="dash-title")
+        etree.SubElement(rule, _flag("format"), attr="font-family", value="Flagged Face")
+        zs = etree.SubElement(_zone(tree, 3), _flag("zone-style"))
+        etree.SubElement(zs, _flag("format"), attr="margin", value="1")
+    path = _variant(tmp_path, BARE, flagged)
+    plan = plan_style(path, ROLE_STYLE, scopes=D_ONLY)
+    rule_row = plan[plan["where"] == "dash-title"].iloc[0]
+    assert rule_row["action"] == "skip" and rule_row["current"] == "Flagged Face" and "feature-flagged" in rule_row["reason"]
+    z = plan[(plan["where"] == "sheet zone 3") & (plan["attr"] == "margin")].iloc[0]
+    assert z["action"] == "skip" and z["current"] == "1"
+    kept = _doc(build_styled(path, ROLE_STYLE, scopes=D_ONLY))
+    assert kept.xpath("//dashboard/style/style-rule[@element='dash-title']") == []
+    assert kept.xpath("//zone[@id='3']/zone-style/format[@attr='margin']") == []
+    assert set(plan_style(path, ROLE_STYLE, scopes=D_ONLY, on_clash="fail")["action"]) >= {"fail"}
+    forced = plan_style(path, ROLE_STYLE, scopes=D_ONLY, force=True)
+    assert forced[forced["where"] == "dash-title"].iloc[0]["action"] == "add"
+    same = _style(fonts={}, workbook_rules=[], sheet_defaults=[], dashboard={"roles": {"sheet": {"margin": "1"}}})
+    assert set(plan_style(path, same, scopes=D_ONLY)[lambda d: d["where"] == "sheet zone 3"]["action"]) == {"same"}
