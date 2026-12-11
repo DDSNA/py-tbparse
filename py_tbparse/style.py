@@ -855,6 +855,11 @@ def _check_rules(section: str, rules, elements, attrs, scopes_ok: bool, taken: O
             seen.add(key)
 
 
+def _sheet_attrs() -> frozenset:
+    """The attributes a sheet format may hold: `SHEET_ATTRS` and the other `border-*` ones of the XSD."""
+    return frozenset(SHEET_ATTRS) | {a for a in STYLE_ATTRIBUTES if a.startswith("border-")}
+
+
 def _check_formats(style: dict) -> None:
     """Validate the four formatting sections of a version 2 style (missing sections are empty)."""
     for text in _walk_strings({k: style[k] for k in FORMAT_SECTIONS if k in style}):
@@ -896,8 +901,7 @@ def _check_formats(style: dict) -> None:
         raise StyleError("dashboard.background is the root's background-color: set it there or in "
                          "roles.root, not both")
     _check_rules("dashboard.rules", dash.get("rules", []), DASHBOARD_RULE_ELEMENTS, STYLE_ATTRIBUTES, True)
-    sheet_attrs = frozenset(SHEET_ATTRS) | {a for a in STYLE_ATTRIBUTES if a.startswith("border-")}
-    _check_rules("sheet_defaults", style.get("sheet_defaults", []), SHEET_ELEMENTS, sheet_attrs, True)
+    _check_rules("sheet_defaults", style.get("sheet_defaults", []), SHEET_ELEMENTS, _sheet_attrs(), True)
 
 
 def _style_font_families(style: dict):
@@ -998,7 +1002,10 @@ def extract_style(source: Union[str, os.PathLike, TwbParser], dashboard: Optiona
       frequent value per role and attribute (a tie goes to the first in document order), and the dashboards'
       own `dash-title`, `dash-subtitle` and `dash-text` rules. `dashboard` narrows it to one dashboard by name,
       otherwise every dashboard counts. The root's `background-color` is stored as `dashboard.background`.
-    * `sheets` scope is WP7-2d and raises `StyleError` for now.
+    * `sheets` scope: the name-free formats of every worksheet's `table/style` (`header`, `label`, `title`,
+      `worksheet`, `cell`; `rows` and `cols` kept apart) into `sheet_defaults`, the most frequent value over all
+      sheets. `dashboard` does not narrow it (it filters dashboards only). Pane styles (`table/panes/pane/style`)
+      and title runs (`layout-options/title`) are never read.
 
     Formats with a `field=` attribute, `encoding` children and every `_.fcp.*` element are not read; they are
     counted in `report` (`field_skipped`, `encoding_skipped`, `fcp_skipped`, with `unsupported`, `mixed` and
@@ -1007,8 +1014,6 @@ def extract_style(source: Union[str, os.PathLike, TwbParser], dashboard: Optiona
     bad = [x for x in scopes if x not in FORMAT_SCOPES]
     if bad:
         raise StyleError(f"unknown scope {bad[0]!r}; choose from {', '.join(FORMAT_SCOPES)}")
-    if "sheets" in scopes:
-        raise StyleError("the sheets scope (sheet_defaults) is not available yet: it is work package WP7-2d")
     parser = source if isinstance(source, TwbParser) else None
     if parser is None:
         if Path(source).suffix.lower() not in (".twb", ".twbx"):
@@ -1020,6 +1025,7 @@ def extract_style(source: Union[str, os.PathLike, TwbParser], dashboard: Optiona
     fonts: dict = {}
     wb_rules: list = []
     dash: dict = {}
+    sheet_rules: list = []
 
     if "workbook" in scopes:
         store: dict = {}
@@ -1084,10 +1090,16 @@ def extract_style(source: Union[str, os.PathLike, TwbParser], dashboard: Optiona
         if dash_rules:
             dash["rules"] = dash_rules
 
+    if "sheets" in scopes:
+        sheet_store: dict = {}
+        for ws in doc.xpath("/workbook/worksheets/worksheet"):
+            _style_rules(ws.find("table/style"), SHEET_ELEMENTS, _sheet_attrs(), f"sheet {ws.get('name')}", rep, sheet_store)
+        sheet_rules = _rules_from(sheet_store, rep, "sheet ")
+
     found = read_palettes(parser) if palettes else []
     label = _label(parser)
     style = make_style(found, name=name or Path(label).stem, sources=[label], fonts=fonts, workbook_rules=wb_rules,
-                       dashboard=dash)
+                       dashboard=dash, sheet_defaults=sheet_rules)
     if report is not None:
         report.update(rep)
         report["counts"] = {
@@ -1095,6 +1107,7 @@ def extract_style(source: Union[str, os.PathLike, TwbParser], dashboard: Optiona
             "workbook_rules": sum(len(r["formats"]) for r in wb_rules),
             "dashboard_roles": sum(len(v) for v in dash.get("roles", {}).values()) + ("background" in dash),
             "dashboard_rules": sum(len(r["formats"]) for r in dash.get("rules", [])),
+            "sheet_defaults": sum(len(r["formats"]) for r in sheet_rules),
             "palettes": len(found),
             "field_skipped": len(rep["field_skipped"]), "encoding_skipped": rep["encoding_skipped"],
             "fcp_skipped": rep["fcp_skipped"], "unsupported": len(rep["unsupported"]), "mixed": len(rep["mixed"]),
@@ -1131,7 +1144,9 @@ def _format_rows(source: str, style: dict, mixed: list[str]) -> list[dict]:
                 f"dashboard {rule['element']}/{f['attr']}" + (f" ({s})" if s else ""))
     for rule in style.get("sheet_defaults") or []:
         for f in rule["formats"]:
-            add("sheet_defaults", rule["element"], f["attr"], f["value"], f.get("scope", ""))
+            s = f.get("scope", "")
+            add("sheet_defaults", rule["element"], f["attr"], f["value"], s,
+                f"sheet {rule['element']}/{f['attr']}" + (f" ({s})" if s else ""))
     return rows
 
 
@@ -1160,8 +1175,8 @@ def format_table(source_or_style, scopes=("workbook", "dashboards")) -> pd.DataF
 #
 # `plan_style` decides every format first, `build_styled` writes a copy, `apply_style` saves it as a new file.
 # Work package 2b writes the workbook's `<style><style-rule>` (fonts included); 2c writes the `dashboards` scope
-# (zone-style by role, the dashboard's own `<style>`). The `sheets` scope is accepted, but what the style file holds
-# for it is reported as `unsupported` until 2d is built. Rules (docs/wp7-style-plan-slice2.md section 4): a format the target
+# (zone-style by role, the dashboard's own `<style>`); 2d writes the `sheets` scope (`table/style` of the worksheets).
+# Rules (docs/wp7-style-plan-slice2.md section 4): a format the target
 # already has is explicit whatever its value and is kept unless `force`; nothing with a `field=`, no `encoding`, no
 # `_.fcp.*` element and no other rule is touched; the input is never modified.
 
@@ -1172,7 +1187,6 @@ STYLED_SUFFIX = "_styled"
 
 # Children of `<workbook>` that the XSD puts before the workbook `<style>` (WorkbookFile-CT).
 _BEFORE_STYLE = ("document-format-change-manifest", "repository-location", "preferences", "style-theme")
-_NOT_BUILT = {"sheets": "WP7-2d"}  # scopes accepted but not written yet
 # Values Tableau writes on its own (docs/wp7-style-plan-slice2.md s.2); information only, they still count as explicit.
 _BOILERPLATE = frozenset(("margin 4", "border-style none", "border-width 0", "padding 0"))
 
@@ -1209,13 +1223,10 @@ def _workbook_wants(style: dict) -> list[tuple]:
     return wants
 
 
-def _unbuilt_wants(style: dict, scope: str) -> list[tuple]:
-    """(where, attr, new) for the formats of a scope that is not built yet."""
-    out = []
-    if scope == "sheets":
-        for rule in style.get("sheet_defaults") or []:
-            out += [(_where(rule["element"], f.get("scope", "")), f["attr"], f["value"]) for f in rule["formats"]]
-    return out
+def _sheet_wants(style: dict) -> list[tuple]:
+    """(element, attr, scope, value) for every format of `sheet_defaults`."""
+    return [(rule["element"], f["attr"], f.get("scope", ""), f["value"])
+            for rule in style.get("sheet_defaults") or [] for f in rule["formats"]]
 
 
 def _dashboard_wants(style: dict) -> tuple:
@@ -1363,6 +1374,49 @@ def _dashboard_rows(doc, style: dict, dashboards, force: bool, on_clash: str) ->
     return rows
 
 
+def _sheet_rows(doc, style: dict, sheets, force: bool, on_clash: str) -> list:
+    """One plan row per (sheet, element, attr, scope attribute) of `sheet_defaults`, in the sheet's `table/style`.
+    A format with a `field=` is another key; a format in a feature-flagged style block counts as explicit."""
+    wants = _sheet_wants(style)
+    rows: list = []
+    for w_index, ws in enumerate(doc.xpath("/workbook/worksheets/worksheet")):
+        name = ws.get("name") or ""
+        if sheets and name not in sheets:
+            continue
+        base = {"scope": "sheets", "target": name, "_sheet": w_index}
+        table = ws.find("table")
+        if table is None:
+            if wants:
+                rows.append(dict(base, where=name, attr="", current="", new="", action="no-target",
+                                 reason="the sheet has no table, so no style block"))
+            continue
+        has_style = table.find("style") is not None
+        made = set()
+        for element, attr, fscope, value in wants:
+            row = dict(base, where=_where(element, fscope), attr=attr, current="", new=value,
+                       _element=element, _fscope=fscope)
+            found = [f for f in table.xpath("style/style-rule[@element=$e]/format[@attr=$a]", e=element, a=attr)
+                     if f.get("field") is None and (f.get("scope") or "") == fscope]
+            flagged = [] if found else _flagged_in(table, "style", "style-rule", attr, element, fscope)
+            if flagged and _flagged_row(row, flagged, force, on_clash, "sheet"):
+                pass
+            elif not found:
+                if not has_style:
+                    reason = "not in the sheet; it has no <style>, one is created"
+                elif table.xpath("style/style-rule[@element=$e]", e=element) or element in made:
+                    reason = "not in the sheet; added to its existing rule"
+                else:
+                    reason = f"not in the sheet; a rule for {element} is created"
+                made.add(element)
+                row.update(action="add", reason=reason)
+            else:
+                _clash_row(row, found[0].get("value") or "", force, on_clash,
+                           "the sheet already has this value",
+                           "the sheet already sets this format; kept (--force replaces it)")
+            rows.append(row)
+    return rows
+
+
 def _boilerplate_kept(rows) -> int:
     """How many kept dashboard formats hold a value Tableau writes by default (information only)."""
     return sum(1 for r in rows if r["scope"] == "dashboards" and r["action"] in ("skip", "fail")
@@ -1475,10 +1529,7 @@ def _plan_formats(doc, style: dict, scopes, dashboards, sheets, force: bool, on_
     if "dashboards" in scopes:
         rows += _dashboard_rows(doc, style, dashboards, force, on_clash)
     if "sheets" in scopes:
-        for where, attr, value in _unbuilt_wants(style, "sheets"):
-            rows.append({"scope": "sheets", "target": "", "where": where, "attr": attr, "current": "", "new": value,
-                         "action": "unsupported",
-                         "reason": f"writing sheets formatting is not built yet ({_NOT_BUILT['sheets']})"})
+        rows += _sheet_rows(doc, style, sheets, force, on_clash)
     return rows
 
 
@@ -1629,6 +1680,47 @@ def _write_dashboard_rows(doc, rows: list) -> None:
         _add_child(rule, fmt)
 
 
+def _ensure_sheet_style(table):
+    """The worksheet's `table/style` (even an empty one), created right after `view` and before `panes`
+    (`Workbook-VisualSpecification-G`)."""
+    found = table.find("style")
+    if found is not None:
+        return found
+    new = etree.Element("style")
+    views = [i for i, c in enumerate(table) if c.tag == "view"]
+    _add_child(table, new, views[0] + 1 if views else 0)
+    return new
+
+
+def _write_sheet_rows(doc, rows: list) -> None:
+    sheets = doc.xpath("/workbook/worksheets/worksheet")
+    for row in rows:
+        if row["scope"] != "sheets" or row["action"] not in ("add", "force"):
+            continue
+        table = sheets[row["_sheet"]].find("table")
+        element, attr, fscope, value = row["_element"], row["attr"], row["_fscope"], row["new"]
+        if row["action"] == "force":
+            for f in table.xpath("style/style-rule[@element=$e]/format[@attr=$a]", e=element, a=attr):
+                if f.get("field") is None and (f.get("scope") or "") == fscope:
+                    f.set("value", value)
+            continue
+        style_el = _ensure_sheet_style(table)
+        rules = [r for r in style_el.findall("style-rule") if r.get("element") == element]
+        if rules:
+            rule = rules[0]
+        else:
+            rule = etree.Element("style-rule")
+            rule.set("element", element)
+            real = [i for i, c in enumerate(style_el) if c.tag == "style-rule"]
+            _add_child(style_el, rule, real[-1] + 1 if real else 0)
+        fmt = etree.Element("format")
+        fmt.set("attr", attr)
+        fmt.set("value", value)
+        if fscope:
+            fmt.set("scope", fscope)
+        _add_child(rule, fmt)
+
+
 def _fill_format_report(report: Optional[dict], rows: list[dict], scopes, style: dict) -> None:
     if report is None:
         return
@@ -1666,7 +1758,7 @@ def plan_style(target: Union[PathLike, TwbParser], style: Union[dict, PathLike, 
     Actions: `add` (absent, will be written), `same` (present with this value; colours compare without case),
     `skip` (present with another value; kept, because any format the target already has is explicit), `force`
     (the same, with `force=True`: replaced in place), `fail` (a `skip` under `on_clash="fail"`), `unsupported`
-    (the `sheets` scope is not built yet: WP7-2d) and `no-target` (a role with no zone, a storyboard or zoneless
+    (not produced by the built scopes today) and `no-target` (a role with no zone, a storyboard or zoneless
     dashboard). Dashboard roles are written onto the main layout's zones only, never device layouts.
     `dashboards` and `sheets` are exact names of the target's own dashboards and sheets; an unknown name raises
     `StyleError`. `force` with `on_clash="fail"` is refused. A `.tps` target is refused (it has no formatting)."""
@@ -1697,6 +1789,7 @@ def build_styled(target: Union[PathLike, TwbParser], style: Union[dict, PathLike
     doc = copy.deepcopy(parser.xml_doc)
     _write_workbook_rows(doc, rows)
     _write_dashboard_rows(doc, rows)
+    _write_sheet_rows(doc, rows)
     if palettes:
         pal_report: dict = {}
         _add_palettes_to_doc(doc, resolved, palette_on_clash, None, pal_report)

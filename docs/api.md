@@ -213,7 +213,7 @@ Read, check and copy custom colour palettes (`Preferences.tps`, workbooks, style
 - `palette_problems`: the check lines for palette records.
 - `palettes_from_bytes`: palette records from uploaded file bytes.
 - `make_style`: a style dict holding palettes and, optionally, `fonts`, `workbook_rules`, `dashboard` and `sheet_defaults` (version 2 when any of them is filled, else version 1).
-- `extract_style`: the name-free fonts, workbook style rules and dashboard zone styles by role of a workbook, as a style dict (reads only; sheets scope is not available yet).
+- `extract_style`: the name-free fonts, workbook style rules and dashboard zone styles by role of a workbook, as a style dict (reads only; `scopes=(..., "sheets")` also reads the name-free sheet formats into `sheet_defaults`).
 - `format_table`: one row per format found in a workbook, style dict or style file.
 - `style_warnings`: things worth a look in a style, for example a font that may not exist on the target machine.
 - `plan_style`: what applying a style's fonts and formatting to a workbook would do, one row per format (add, same, skip, force, unsupported); writes nothing.

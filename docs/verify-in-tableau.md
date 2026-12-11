@@ -93,6 +93,10 @@ Status: not run. `py-tbparse style apply STYLE TARGET --scope workbook --write` 
 
 Status: not run; the output is schema-valid, not opened in Tableau. `py-tbparse style apply STYLE TARGET --scope dashboards --write` adds a `zone-style` (last child of the zone) to every root, container, sheet and title zone of the main layout, and rules for `dash-title`, `dash-subtitle` and `dash-text` into the dashboard's own `<style>`. Open the result next to the original and check: (1) it opens with no dialog; (2) the root background, borders and margins show on root, containers, sheets and the title zone; (3) filter, legend and text zones are unchanged; (4) after save, close and reopen the formats are still there; (5) the phone layout of a dashboard that has one keeps its old look and still works; (6) which wins between a zone format, a sheet rule and a workbook rule. File 43 of the check pack covers (1) to (4).
 
+## Sheet formats (`style apply --scope sheets`)
+
+Status: not run; the output is schema-valid, not opened in Tableau. `py-tbparse style apply STYLE TARGET --scope sheets --write` adds the style's `sheet_defaults` (`header`, `label`, `title`, `worksheet`, `cell` formats, optionally for `rows` or `cols`) to the `table/style` of every worksheet, or of the sheets named with `--sheet`. Open the result next to the original and check: (1) it opens with no dialog; (2) Format > Header (or the element you wrote) shows the new value in the sheet; (3) after save, close and reopen the formats are still there; (4) a format the sheet already had (default run) is unchanged and is replaced with `--force`; (5) which wins between a workbook font (file 42) and a sheet format. Title text runs, pane formats and formats bound to a field are never written. File 45 of the check pack covers (1) to (3).
+
 ## Sliced workbooks (`slice`)
 
 Workbooks written by `py-tbparse slice` have not been opened in Tableau. The corpus is not in the repository (`python scripts/fetch_corpus.py` fetches it into `tests/corpus/files`). Make three files:

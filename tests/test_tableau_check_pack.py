@@ -27,7 +27,7 @@ SOURCES = {
     "10-rename.twb": DEMO, "11-prune.twb": DEMO, "12-slice.twb": DEMO, "40-palettes.twb": DEMO,
     "13-sanitize.twb": FILTERING, "20-sheet-copy.twb": FILTERING, "21-dashboard-copy.twb": FILTERING,
     "22-scaffold.twb": FILTERING, "30-library.twb": LIB_TARGET,
-    "42-fonts.twb": FORMAT_BARE, "43-dashboard-roles.twb": FORMAT_BARE, "44-fonts-keep.twb": FORMAT_TARGET, "44-fonts-force.twb": FORMAT_TARGET,
+    "42-fonts.twb": FORMAT_BARE, "43-dashboard-roles.twb": FORMAT_BARE, "45-sheet-formats.twb": FORMAT_BARE, "44-fonts-keep.twb": FORMAT_TARGET, "44-fonts-force.twb": FORMAT_TARGET,
 }
 
 

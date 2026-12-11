@@ -237,12 +237,12 @@ def test_unsupported_reported(tmp_path):
     for r in plan.itertuples():
         by.setdefault(r.scope, set()).add(r.action)
     assert by == {"workbook": {"add"}, "dashboards": {"add"}}      # dashboards are built since 2c
-    sheets = plan_style(BARE, V2, scopes=("sheets",))              # sheets stay unsupported until 2d
-    assert list(sheets["action"]) == ["unsupported"] and "WP7-2d" in sheets["reason"][0]
+    sheets = plan_style(BARE, V2, scopes=("sheets",))              # built since 2d: one row per sheet and format
+    assert set(sheets["action"]) == {"add"} and list(sheets["target"]) == ["Sheet 1", "Sheet 2"]
     rep = {}
     apply_style(BARE, V2, tmp_path / "o.twb", scopes=("workbook", "sheets"), report=rep)
-    assert rep["counts"]["sheets"]["unsupported"] == 1 and rep["counts"]["workbook"]["added"] == 6
-    assert rep["unsupported"][0].startswith("sheets: ")
+    assert rep["counts"]["sheets"]["added"] == 2 and rep["counts"]["workbook"]["added"] == 6
+    assert rep["unsupported"] == []
     # with the sheets scope only, no dashboard formatting reached the file
     assert _doc((tmp_path / "o.twb").read_bytes()).xpath("count(//dashboard//zone-style)") == \
         etree.parse(BARE).xpath("count(//dashboard//zone-style)")
@@ -466,11 +466,12 @@ def test_cli_write_exit_codes(tmp_path, capsys):
     assert cli.main(["style", "apply", str(STYLE / "bad-format.style.json"), BARE]) == 4
     assert cli.main(["style", "apply", str(V2), BARE, "--scope", "elsewhere"]) == 4
     capsys.readouterr()
-    # exit 7: something unsupported (sheet formatting is not built yet) but the rest was written
+    # exit 7: something had no target (a dashboard without a title zone) but the rest was written
     out2 = tmp_path / "o2.twb"
-    assert cli.main(["style", "apply", str(V2), BARE, "--scope", "workbook,sheets", "--write", "-o", str(out2)]) == 7
+    no_title = _variant(tmp_path, BARE, lambda t: [z.getparent().remove(z) for z in t.xpath("//dashboard//zone[@type-v2='title']")], "nt.twb")
+    assert cli.main(["style", "apply", str(V2), no_title, "--scope", "dashboards", "--write", "-o", str(out2)]) == 7
     err = capsys.readouterr().err
-    assert out2.exists() and "unsupported 1" in err and "not written (unsupported or no target)" in err
+    assert out2.exists() and "no target 1" in err and "not written (unsupported or no target)" in err
     # a skip is not an error: the format was kept and it says so
     out3 = tmp_path / "o3.twb"
     assert cli.main(["style", "apply", str(V2), TARGET, "--scope", "workbook", "--write", "-o", str(out3)]) == 0
@@ -798,3 +799,222 @@ def test_feature_flagged_dashboard_formats_count_as_explicit(tmp_path):
     assert forced[forced["where"] == "dash-title"].iloc[0]["action"] == "add"
     same = _style(fonts={}, workbook_rules=[], sheet_defaults=[], dashboard={"roles": {"sheet": {"margin": "1"}}})
     assert set(plan_style(path, same, scopes=D_ONLY)[lambda d: d["where"] == "sheet zone 3"]["action"]) == {"same"}
+
+
+# ------------------------------------------------------------- WP7-2d: sheets scope --
+
+def _sd(*rules):
+    """A style holding only `sheet_defaults`; each rule is `(element, [(attr, value[, scope])...])`."""
+    out = [{"element": e, "formats": [dict(attr=f[0], value=f[1], **({"scope": f[2]} if len(f) > 2 else {})) for f in fs]}
+           for e, fs in rules]
+    return _style(fonts={}, workbook_rules=[], dashboard={}, sheet_defaults=out)
+
+
+def _sheet_styles(doc):
+    return doc.xpath("/workbook/worksheets/worksheet/table/style")
+
+
+def _sheet_fmts(doc, sheet, element):
+    return [(f.get("attr"), f.get("value"), f.get("scope"), f.get("field"))
+            for f in doc.xpath("/workbook/worksheets/worksheet[@name=$n]/table/style/style-rule[@element=$e]/format", n=sheet, e=element)]
+
+
+BOLD = _sd(("header", [("font-weight", "bold")]))
+
+
+def test_sheets_scope_is_opt_in(tmp_path):
+    assert "sheets" not in set(plan_style(BARE, V2)["scope"])
+    out = apply_style(BARE, V2, tmp_path / "d.twb")
+    assert [etree.tostring(e) for e in _sheet_styles(etree.parse(out))] == [etree.tostring(e) for e in _sheet_styles(etree.parse(BARE))]
+    err_out = tmp_path / "c.twb"
+    assert cli.main(["style", "apply", str(V2), BARE, "--write", "-o", str(err_out)]) == 0
+    assert [etree.tostring(e) for e in _sheet_styles(etree.parse(str(err_out)))] == [etree.tostring(e) for e in _sheet_styles(etree.parse(BARE))]
+
+
+def test_sheet_apply_schema_and_opens(tmp_path):
+    out = apply_style(BARE, V2, tmp_path / "s.twb", scopes=("sheets",))
+    assert new_schema_errors(BARE, out) == []
+    TwbParser(out)
+    doc = etree.parse(out)
+    for name in ("Sheet 1", "Sheet 2"):
+        assert _sheet_fmts(doc, name, "header") == [("font-weight", "bold", None, None)]
+    # `<style />` stayed between view and panes, and the pane style is byte-equal
+    kids = [c.tag for c in doc.xpath("/workbook/worksheets/worksheet[1]/table")[0]]
+    assert kids.index("view") < kids.index("style") < kids.index("panes")
+    before = [etree.tostring(e) for e in etree.parse(BARE).xpath("//table/panes/pane/style")]
+    assert [etree.tostring(e) for e in doc.xpath("//table/panes/pane/style")] == before
+
+
+def test_sheet_style_created_between_view_and_panes(tmp_path):
+    wb = _variant(tmp_path, BARE, lambda t: [s.getparent().remove(s) for s in t.xpath("//table/style")])
+    out = apply_style(wb, BOLD, tmp_path / "n.twb", scopes=("sheets",))
+    assert new_schema_errors(wb, out) == []
+    kids = [c.tag for c in etree.parse(out).xpath("/workbook/worksheets/worksheet[1]/table")[0]]
+    assert kids.index("view") + 1 == kids.index("style") == kids.index("panes") - 1
+
+
+def test_scope_rows_cols_keyed_separately(tmp_path):
+    wb = _variant(tmp_path, BARE, lambda t: _put(t, "Sheet 1", "header", [("font-size", "12", "rows")]))
+    style = _sd(("header", [("font-size", "9")]))
+    plan = plan_style(wb, style, scopes=("sheets",), sheets=["Sheet 1"])
+    assert list(plan["action"]) == ["add"] and list(plan["where"]) == ["header"]
+    other = _sd(("header", [("font-size", "9", "rows")]))
+    plan = plan_style(wb, other, scopes=("sheets",), sheets=["Sheet 1"])
+    assert list(plan["action"]) == ["skip"] and list(plan["current"]) == ["12"] and list(plan["where"]) == ["header (rows)"]
+    doc = etree.parse(apply_style(wb, style, tmp_path / "r.twb", scopes=("sheets",), sheets=["Sheet 1"]))
+    assert _sheet_fmts(doc, "Sheet 1", "header") == [("font-size", "12", "rows", None), ("font-size", "9", None, None)]
+
+
+def _put(tree, sheet, element, formats, field=None):
+    ws = tree.xpath("/workbook/worksheets/worksheet[@name=$n]", n=sheet)[0]
+    style_el = ws.find("table/style")
+    rule = style_el.find(f"style-rule[@element='{element}']")
+    if rule is None:
+        rule = etree.SubElement(style_el, "style-rule", element=element)
+    for attr, value, *scope in formats:
+        f = etree.SubElement(rule, "format", attr=attr, value=value)
+        if scope and scope[0]:
+            f.set("scope", scope[0])
+        if field:
+            f.set("field", field)
+
+
+def test_sheet_explicit_kept_force_replaces(tmp_path):
+    wb = _variant(tmp_path, BARE, lambda t: _put(t, "Sheet 1", "header", [("font-weight", "normal")]))
+    plan = plan_style(wb, BOLD, scopes=("sheets",))
+    assert list(zip(plan["target"], plan["action"])) == [("Sheet 1", "skip"), ("Sheet 2", "add")]
+    kept = etree.parse(apply_style(wb, BOLD, tmp_path / "k.twb", scopes=("sheets",)))
+    assert _sheet_fmts(kept, "Sheet 1", "header") == [("font-weight", "normal", None, None)]
+    forced = etree.parse(apply_style(wb, BOLD, tmp_path / "f.twb", scopes=("sheets",), force=True))
+    assert _sheet_fmts(forced, "Sheet 1", "header") == [("font-weight", "bold", None, None)]     # in place
+    assert _sheet_fmts(forced, "Sheet 2", "header") == [("font-weight", "bold", None, None)]
+    with pytest.raises(StyleError, match="already set"):
+        build_styled(wb, BOLD, scopes=("sheets",), on_clash="fail")
+
+
+def test_field_format_is_not_the_same_key_for_sheets(tmp_path):
+    field = "[federated.x].[sum:Number of Records:qk]"
+    wb = _variant(tmp_path, BARE, lambda t: _put(t, "Sheet 1", "header", [("font-weight", "normal")], field=field))
+    plan = plan_style(wb, BOLD, scopes=("sheets",), sheets=["Sheet 1"])
+    assert list(plan["action"]) == ["add"]
+    doc = etree.parse(build_to(tmp_path, wb, BOLD, sheets=["Sheet 1"]))
+    assert _sheet_fmts(doc, "Sheet 1", "header") == [("font-weight", "normal", None, field), ("font-weight", "bold", None, None)]
+    assert all(f[3] is None for f in _sheet_fmts(doc, "Sheet 2", "header"))
+
+
+def build_to(tmp_path, wb, style, **kw):
+    out = tmp_path / "built.twb"
+    apply_style(wb, style, out, scopes=("sheets",), overwrite=True, **kw)
+    return str(out)
+
+
+def test_sheet_field_formats_never_copied(tmp_path):
+    style = extract_style(SRC, scopes=("sheets",), palettes=False)
+    assert "field" not in json.dumps(style)
+    out = apply_style(BARE, style, tmp_path / "x.twb", scopes=("sheets",))
+    assert etree.parse(out).xpath("count(//worksheet/table/style//format[@field])") == 0
+    assert extract_style(out, scopes=("sheets",), palettes=False)["sheet_defaults"] == style["sheet_defaults"]
+
+
+def test_unknown_sheet_name_raises():
+    with pytest.raises(StyleError, match="Sheet 1.*Sheet 2"):
+        plan_style(BARE, BOLD, scopes=("sheets",), sheets=["Nope"])
+    with pytest.raises(StyleError, match="no sheet called 'Nope'"):
+        build_styled(BARE, BOLD, scopes=("sheets",), sheets=["Nope"])
+
+
+def test_sheet_filter_narrows(tmp_path):
+    doc = etree.parse(build_to(tmp_path, BARE, BOLD, sheets=["Sheet 2"]))
+    assert _sheet_fmts(doc, "Sheet 1", "header") == [] and len(_sheet_fmts(doc, "Sheet 2", "header")) == 1
+
+
+def test_sheet_title_runs_untouched(tmp_path):
+    def runs(tree):
+        return [etree.tostring(e) for e in tree.xpath("/workbook/worksheets/worksheet/layout-options/title")]
+    out = build_to(tmp_path, SRC, _sd(("header", [("font-weight", "bold")]), ("title", [("font-size", "20")])), )
+    assert runs(etree.parse(out)) == runs(etree.parse(SRC))
+    forced = apply_style(SRC, BOLD, tmp_path / "ff.twb", scopes=("sheets",), force=True)
+    assert runs(etree.parse(forced)) == runs(etree.parse(SRC))
+
+
+def test_pane_style_untouched(tmp_path):
+    out = apply_style(SRC, _sd(("header", [("font-weight", "normal")]), ("cell", [("text-align", "right")])),
+                      tmp_path / "p.twb", scopes=("sheets",), force=True)
+    panes = lambda p: [etree.tostring(e) for e in etree.parse(p).xpath("//table/panes/pane/style")]   # noqa: E731
+    assert panes(out) == panes(SRC) and panes(SRC)
+
+
+def test_sheet_flagged_block_is_explicit(tmp_path):
+    def flag(tree):
+        table = tree.xpath("/workbook/worksheets/worksheet[1]/table")[0]
+        block = etree.Element("_.fcp.SomeFlag.true...style")
+        rule = etree.SubElement(block, "_.fcp.SomeFlag.true...style-rule", element="header")
+        etree.SubElement(rule, "format", attr="font-weight", value="normal")
+        table.find("style").addprevious(block)
+    wb = _variant(tmp_path, BARE, flag)
+    plan = plan_style(wb, BOLD, scopes=("sheets",), sheets=["Sheet 1"])
+    assert list(plan["action"]) == ["skip"] and list(plan["current"]) == ["normal"] and "feature-flagged" in plan["reason"][0]
+    same = plan_style(wb, _sd(("header", [("font-weight", "normal")])), scopes=("sheets",), sheets=["Sheet 1"])
+    assert list(same["action"]) == ["same"]
+    out = apply_style(wb, BOLD, tmp_path / "ff.twb", scopes=("sheets",), sheets=["Sheet 1"], force=True)
+    doc = etree.parse(out)
+    assert doc.xpath("count(//worksheet[1]/table/*[starts-with(local-name(), '_.fcp.')])") == 1
+    assert etree.tostring(doc.xpath("//worksheet[1]/table/*[starts-with(name(), '_.fcp.')]")[0]) == \
+        etree.tostring(etree.parse(wb).xpath("//worksheet[1]/table/*[starts-with(name(), '_.fcp.')]")[0])
+    assert _sheet_fmts(doc, "Sheet 1", "header") == [("font-weight", "bold", None, None)]
+    assert new_schema_errors(wb, out) == []
+
+
+def test_self_apply_is_noop_for_sheets(tmp_path):
+    both = _variant(tmp_path, BARE, lambda t: [_put(t, n, "header", [("font-weight", "bold"), ("font-size", "9", "rows")])
+                                               for n in ("Sheet 1", "Sheet 2")])
+    for wb in (both, TARGET, BARE):
+        style = extract_style(wb, scopes=("sheets",), palettes=False)
+        plan = plan_style(wb, style, scopes=("sheets",))
+        assert set(plan["action"]) <= {"same", "skip"}
+        assert _c14n(build_styled(wb, style, scopes=("sheets",))) == _c14n(wb), wb
+    # a workbook with the format on one sheet only: the other sheet gets it (added), the first is unchanged
+    style = extract_style(SRC, scopes=("sheets",), palettes=False)
+    plan = plan_style(SRC, style, scopes=("sheets",))
+    assert list(zip(plan["target"], plan["action"])) == [("Sheet 1", "same"), ("Sheet 2", "add")]
+
+
+def test_sheets_all_scopes_together_and_report(tmp_path):
+    rep = {}
+    out = apply_style(BARE, V2, tmp_path / "all.twb", scopes=("workbook", "dashboards", "sheets"), report=rep)
+    assert rep["counts"]["sheets"]["applied"] == 2 and set(rep["counts"]) == {"workbook", "dashboards", "sheets"}
+    assert new_schema_errors(BARE, out) == []
+
+
+def test_cli_sheets(tmp_path, capsys):
+    out = tmp_path / "o.twb"
+    assert cli.main(["style", "apply", str(V2), BARE, "--scope", "sheets", "--write", "-o", str(out)]) == 0
+    err = capsys.readouterr().err
+    assert "sheets: applied 2" in err
+    assert _sheet_fmts(etree.parse(str(out)), "Sheet 1", "header") == [("font-weight", "bold", None, None)]
+    assert cli.main(["style", "apply", str(V2), BARE, "--scope", "sheets", "--sheet", "Nope"]) == 4
+    assert cli.main(["style", "apply", str(V2), BARE, "--scope", "sheets", "--write", "-o", str(out)]) == 5
+    # end to end: extract with sheets, apply onto the bare workbook
+    st = tmp_path / "x.style.json"
+    assert cli.main(["style", "extract", SRC, "-o", str(st), "--scope", "sheets", "--no-palettes"]) == 0
+    out2 = tmp_path / "o2.twb"
+    assert cli.main(["style", "apply", str(st), BARE, "--scope", "sheets", "--write", "-o", str(out2)]) == 0
+    assert new_schema_errors(BARE, str(out2)) == []
+
+
+def test_force_never_replaces_a_field_format_for_sheets(tmp_path):
+    field = "[federated.x].[sum:Number of Records:qk]"
+    def edit(t):
+        _put(t, "Sheet 1", "header", [("font-weight", "normal")], field=field)
+        _put(t, "Sheet 1", "header", [("font-weight", "italic")])
+    wb = _variant(tmp_path, BARE, edit)
+    plan = plan_style(wb, BOLD, scopes=("sheets",), sheets=["Sheet 1"], force=True)
+    assert list(plan["action"]) == ["force"] and list(plan["current"]) == ["italic"]
+    doc = etree.parse(build_to(tmp_path, wb, BOLD, sheets=["Sheet 1"], force=True))
+    assert _sheet_fmts(doc, "Sheet 1", "header") == [("font-weight", "normal", None, field), ("font-weight", "bold", None, None)]
+    # a rows-scoped format with the same attr is another key too
+    wb2 = _variant(tmp_path, BARE, lambda t: (_put(t, "Sheet 1", "header", [("font-weight", "normal", "rows")], field=field),
+                                              _put(t, "Sheet 1", "header", [("font-weight", "normal", "rows")])), "v2.twb")
+    one = _sd(("header", [("font-weight", "bold", "rows")]))
+    doc2 = etree.parse(build_to(tmp_path, wb2, one, sheets=["Sheet 1"], force=True))
+    assert _sheet_fmts(doc2, "Sheet 1", "header") == [("font-weight", "normal", "rows", field), ("font-weight", "bold", "rows", None)]
