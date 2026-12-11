@@ -25,6 +25,8 @@ They do not depend on the format. Since 0.6.0 a workbook or template that cannot
 
 The other commands (`sanitize`, `prune`, `slice`, `sheet copy`, `library import` and the rest) use the codes in their own ways: the full table is in [cli.md](cli.md#exit-codes).
 
+Under `set -o pipefail`, `py-tbparse audit wb.twb | head -1` returns the exit code of `audit` (1 for findings), because a closed pipe no longer turns the result into 0; the pipe's own `head` is still a separate stage, so a pipeline that reads only the first lines can also fail with 141 (SIGPIPE) from the other side. Without `pipefail` a shell reports only the last command, so use `${PIPESTATUS[0]}` or write the report to a file with `-o`.
+
 So a pipeline step that must not fail on warnings can write a report with `--fail-on never` and still see exit 3 if py-tbparse itself failed.
 
 ## Rule ids

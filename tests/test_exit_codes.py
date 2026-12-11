@@ -269,6 +269,34 @@ def test_closed_pipe_is_exit_0_and_prints_nothing(monkeypatch, capsys):
     assert capsys.readouterr().err == ""
 
 
+class _ClosedPipe:
+    """A stdout whose reader went away: every write and flush fails with EPIPE."""
+    def write(self, text):
+        raise BrokenPipeError(32, "Broken pipe")
+
+    def flush(self):
+        raise BrokenPipeError(32, "Broken pipe")
+
+    def fileno(self):
+        raise OSError("no descriptor")
+
+
+COFFEE = str(HERE / "fixtures" / "usage" / "coffee-shop-tables.twb")
+
+
+@pytest.mark.parametrize("argv,expected", [
+    (["audit", COFFEE], 1),                      # findings: still 1 under `| head -1`
+    ([WENJIE, "overview"], 0),                   # nothing to report: 0
+    ([WENJIE, "overview", "-o", WENJIE], 5),     # refusal: still 5 (nothing is printed, but the result stands)
+    (["audit", str(HERE / "no-such.twb")], 4),   # unusable input: still 4
+])
+def test_closed_pipe_keeps_the_commands_real_exit_code(monkeypatch, capsys, argv, expected):
+    err = capsys.readouterr()
+    monkeypatch.setattr(sys, "stdout", _ClosedPipe())
+    assert code_of(argv) == expected
+    assert capsys.readouterr().err.count("Traceback") == 0
+
+
 def test_ctrl_c_is_130_without_traceback(monkeypatch, capsys):
     def interrupted(*a, **k):
         raise KeyboardInterrupt
