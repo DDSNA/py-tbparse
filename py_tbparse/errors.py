@@ -109,7 +109,7 @@ def exit_code_for(exc: BaseException) -> int:
         return int(ExitCode.BAD_INPUT)
     if isinstance(exc, KeyboardInterrupt):
         return INTERRUPTED
-    if isinstance(exc, BrokenPipeError):
+    if isinstance(exc, BrokenPipeError):   # fallback only: cli.main discards output after a closed pipe and keeps the real code
         return int(ExitCode.OK)
     if isinstance(exc, (TimeoutError, ConnectionError)):
         return int(ExitCode.CRASH)

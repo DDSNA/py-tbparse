@@ -1744,9 +1744,51 @@ def _flush_stdout() -> None:
             raise
 
 
+class _PipeSafeStdout:
+    """Stands in for ``sys.stdout`` while a command runs. When the reader goes away (``| head``) the first failed
+    write or flush points file descriptor 1 at the null device and every later write is dropped, so the command
+    keeps running to its real result and ``main`` returns that exit code (findings 1, refusal 5, crash 3, ...)
+    instead of 0. Anything else (a full disk, say) is raised as before."""
+
+    def __init__(self, stream) -> None:
+        self._stream = stream
+        self._closed = False
+
+    def _lost(self, e: OSError) -> None:
+        if not _is_closed_pipe(e):
+            raise e
+        self._closed = True
+        _stdout_to_devnull()
+
+    def write(self, text):
+        if self._closed:
+            return len(text)
+        try:
+            return self._stream.write(text)
+        except OSError as e:
+            self._lost(e)
+            return len(text)
+
+    def flush(self) -> None:
+        if self._closed:
+            return
+        try:
+            self._stream.flush()
+        except OSError as e:
+            self._lost(e)
+
+    def __getattr__(self, name):
+        return getattr(self._stream, name)
+
+
 def main(argv: list[str] | None = None) -> int:
     """Run the command line and return its exit code. Every exception that escapes a command is mapped here
-    with ``errors.exit_code_for``; ``SystemExit`` (argparse usage errors, ``--help``) passes through."""
+    with ``errors.exit_code_for``; ``SystemExit`` (argparse usage errors, ``--help``) passes through.
+
+    A closed output pipe never changes the result: output is discarded from then on and the command's own exit
+    code is returned (see ``_PipeSafeStdout``). ``BrokenPipeError`` that still escapes (not from stdout) is 0."""
+    real = sys.stdout
+    sys.stdout = _PipeSafeStdout(real)
     try:
         code = _main(argv)
         _flush_stdout()
@@ -1756,6 +1798,8 @@ def main(argv: list[str] | None = None) -> int:
             _stdout_to_devnull()
             return int(ExitCode.OK)
         return _fail(e)
+    finally:
+        sys.stdout = real
 
 
 def _main(argv: list[str] | None) -> int:
