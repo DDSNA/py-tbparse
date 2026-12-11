@@ -17,7 +17,7 @@ import copy
 import json
 import os
 from pathlib import Path
-from typing import Optional, Union
+from typing import Iterable, Optional, Union
 
 import pandas as pd
 from lxml import etree
@@ -159,17 +159,17 @@ def _check(scaffold: dict) -> dict:
     return scaffold
 
 
-def save_scaffold(scaffold: dict, path: Union[str, os.PathLike], overwrite: bool = False) -> str:
+def save_scaffold(scaffold: dict, path: Union[str, os.PathLike], overwrite: bool = False,
+                  inputs: Iterable[Union[str, os.PathLike]] = ()) -> str:
     """Write a scaffold dict as JSON (UTF-8, indent 2) and return the path.
 
-    The scaffold is checked first. An existing file is kept and `FileExistsError`
-    raised unless `overwrite=True`."""
+    The scaffold is checked first. An existing file is kept and `OutputRefusedError`
+    raised unless `overwrite=True`; a file in `inputs` (the workbook it was made from) is never replaced,
+    also through a hard link or a symlink, and raises `OutputRefusedError` even with `overwrite=True`."""
     _check(scaffold)
     out = Path(path)
-    if out.exists() and not overwrite:
-        raise OutputRefusedError(f"refusing to overwrite existing file: {out}")
     text = json.dumps(scaffold, indent=2, ensure_ascii=False) + "\n"
-    _output.write_new(out, text.replace("\n", os.linesep).encode("utf-8"), overwrite)   # text mode used to do this
+    _output.write_new(out, text.replace("\n", os.linesep).encode("utf-8"), overwrite, inputs=inputs)   # text mode used to do this
     return str(out)
 
 

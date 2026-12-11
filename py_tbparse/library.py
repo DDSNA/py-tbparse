@@ -492,11 +492,13 @@ def _required_item(kind: str, name: str, ds, fields: dict, physical: dict, pcols
 
 # ----------------------------------------------------------- save / load --
 
-def save_library(library: dict, path: Union[str, os.PathLike], overwrite: bool = False) -> str:
+def save_library(library: dict, path: Union[str, os.PathLike], overwrite: bool = False,
+                 inputs: Iterable[Union[str, os.PathLike]] = ()) -> str:
     """Write a library as `*.library.json` (UTF-8, indent 2, keys sorted). An existing file is only replaced
-    with `overwrite=True`."""
+    with `overwrite=True`; a file in `inputs` (the workbook it was exported from) is never replaced, also
+    through a hard link or a symlink, and raises `OutputRefusedError`."""
     text = json.dumps(library, indent=2, ensure_ascii=False, sort_keys=True) + "\n"
-    _output.write_new(path, text.encode("utf-8"), overwrite,
+    _output.write_new(path, text.encode("utf-8"), overwrite, inputs=inputs,
                       exists_message=f"{path} already exists; move or delete it first (or pass --overwrite)")
     return str(path)
 

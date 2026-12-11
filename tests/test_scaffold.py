@@ -372,3 +372,32 @@ def test_apply_never_rewrites_the_input_through_a_link(wb_path, scaffold, tmp_pa
     with pytest.raises(FileExistsError):
         apply_scaffold(wb_path, scaffold, "N", ["Sales", "Map"], output_path=link, overwrite=True)
     assert wb_path.read_bytes() == before
+
+
+# --- make never replaces its own input ---
+
+@pytest.mark.parametrize("overwrite", [False, True])
+def test_save_scaffold_refuses_its_input(wb_path, scaffold, tmp_path, overwrite):
+    from py_tbparse import OutputRefusedError
+    hard, sym = tmp_path / "hard.twb", tmp_path / "sym.twb"
+    os.link(wb_path, hard)
+    sym.symlink_to(wb_path)
+    for out in (wb_path, hard, sym):
+        with pytest.raises(OutputRefusedError, match="refusing to overwrite an input"):
+            save_scaffold(scaffold, out, overwrite=overwrite, inputs=(wb_path,))
+    assert wb_path.read_text(encoding="utf-8") == SOURCE
+
+
+def test_cli_scaffold_make_refuses_its_input(wb_path, tmp_path, capsys):
+    hard, sym = tmp_path / "hard.twb", tmp_path / "sym.twb"
+    os.link(wb_path, hard)
+    sym.symlink_to(wb_path)
+    for out in (wb_path, hard, sym):
+        for extra in ([], ["--overwrite"]):
+            assert main(["scaffold", "make", str(wb_path), "-d", "Overview", "-o", str(out), *extra]) == 5
+            assert "refusing to overwrite an input" in capsys.readouterr().err
+    assert wb_path.read_text(encoding="utf-8") == SOURCE
+    new = tmp_path / "n.scaffold.json"
+    assert main(["scaffold", "make", str(wb_path), "-d", "Overview", "-o", str(new)]) == 0
+    assert main(["scaffold", "make", str(wb_path), "-d", "Overview", "-o", str(new)]) == 5
+    assert main(["scaffold", "make", str(wb_path), "-d", "Overview", "-o", str(new), "--overwrite"]) == 0
