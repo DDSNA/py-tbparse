@@ -1084,15 +1084,15 @@ def build_style_arg_parser() -> argparse.ArgumentParser:
         "apply", help="write the fonts and workbook rules of STYLE onto a copy of TARGET: print the plan; with --write, write a new file",
         description="Without --write nothing is written. With --write a new file is written next to TARGET (or at "
                     "--output): never over the input and never over an existing file unless --overwrite. A format "
-                    "the target already has is kept (even Tableau's own defaults) unless --force. This package "
-                    "writes the workbook scope only; dashboard and sheet formatting in the style file is listed "
+                    "the target already has is kept (even Tableau's own defaults) unless --force. This writes "
+                    "the workbook and dashboard scopes; sheet formatting in the style file is listed "
                     "as unsupported. Exit codes: 4 error, 5 output exists or, under --on-clash fail, a format that would be kept; "
                     "7 something was unsupported but the rest was written.",
     )
     ap_apply.add_argument("style", metavar="STYLE", help="a .style.json, or a .twb/.twbx whose formatting is extracted")
     ap_apply.add_argument("target", metavar="TARGET", help=".twb or .twbx to restyle (it is not modified)")
     ap_apply.add_argument("--scope", default="workbook,dashboards", metavar="LIST",
-                     help="workbook,dashboards,sheets (default workbook,dashboards); only workbook is written for now")
+                     help="workbook,dashboards,sheets (default workbook,dashboards); sheets is not written yet")
     ap_apply.add_argument("--dashboard", action="append", default=[], metavar="NAME", help="only this dashboard of the target (repeatable, exact name)")
     ap_apply.add_argument("--sheet", action="append", default=[], metavar="NAME", help="only this sheet of the target (repeatable, exact name)")
     ap_apply.add_argument("--on-clash", choices=("skip", "fail"), default=None,
@@ -1164,6 +1164,10 @@ def _run_style(argv: list[str]) -> int:
                 return int(ExitCode.REFUSED) if args.write else int(ExitCode.FINDING)
             if not args.write:
                 if len(kept):
+                    n_bp = _style._boilerplate_kept(plan.to_dict("records"))
+                    if n_bp:
+                        print(f"{n_bp} of them are values Tableau writes by default (margin 4, no border); "
+                              "--force replaces them", file=sys.stderr)
                     print(f"{len(kept)} format(s) would be kept because the target already sets them (any existing "
                           "format counts, even Tableau's defaults); --force replaces them", file=sys.stderr)
                 print("plan only, nothing written; add --write to write a new file", file=sys.stderr)
@@ -1175,6 +1179,9 @@ def _run_style(argv: list[str]) -> int:
             for scope, c in report["counts"].items():
                 print(f"{scope}: applied {c['applied']} (added {c['added']}, forced {c['forced']}), same {c['same']}, "
                       f"skipped {c['skipped']}, unsupported {c['unsupported']}, no target {c['no_target']}", file=sys.stderr)
+            if report.get("boilerplate_kept"):
+                print(f"{report['boilerplate_kept']} of the kept formats are values Tableau writes by default "
+                      "(margin 4, no border); --force replaces them", file=sys.stderr)
             if report["skipped"]:
                 print("kept (the target already sets them): " + ", ".join(report["skipped"]), file=sys.stderr)
             if "palettes" in report:
