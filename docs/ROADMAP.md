@@ -65,7 +65,7 @@ Owner decisions: build all of slice 2, one pull request per package (2026-10-16)
 | --- | --- | --- | --- | --- |
 | B1 | 2a: style file v2, `style extract`, `style show --what` | built, released in 0.5.7 (#210) | (plan) | |
 | B2 | 2b: `style apply` for the workbook scope (fonts, workbook rules) | built, released in 0.5.7 (#213) | (plan) | |
-| B3 | Style the parts of a dashboard by role (title, text, filter and so on), step 2c | planned for 0.6.1 (owner 2026-12-11; built and checked schema-valid only, not opened in Tableau) | `docs/specs/wp7-2c-dashboard-roles.md` | B2 built; owner question Q2 (what counts as explicit) |
+| B3 | Style the parts of a dashboard by role (title, text, filter and so on), step 2c | in progress, planned for 0.6.0 (owner 2026-12-11, PR #277; built and checked schema-valid only, not opened in Tableau) | `docs/specs/wp7-2c-dashboard-roles.md` | B2 built; owner question Q2 (what counts as explicit) |
 | B4 | Style only the sheets you pick (`--scope sheets`), step 2d | planned for 0.6.1 (owner 2026-12-11; built and checked schema-valid only, not opened in Tableau) | `wp7-2d-sheet-whitelist.md` | B2 built (B3 recommended first); owner question Q4 (title runs) only for one test |
 | B5 | Formatting card in the app, and a test on real workbooks, step 2e | planned for 0.6.1 (owner 2026-12-11; built and checked schema-valid only, not opened in Tableau) | `wp7-2e-corpus-and-gui.md` | B3 (and B4 if the GUI should show sheets) |
 | B6 | Docs and Tableau check rows for the formatting features (rows 43 and 45), step 2f | paused (writers wait for the Tableau check) | `wp7-2f-docs-and-tableau-check.md` | B3, B4, B5 |
@@ -85,7 +85,7 @@ Owner decisions: option A cards shipped (#197); the preview panel replaces the r
 | C2 | WP1 `GET /dashboard-layout` | built, released in 0.5.7 (#211) | (plan) | |
 | C3 | WP2 panel, drawing, list (also the row integration and two additive endpoint fields) | built, released in 0.5.7 (#215) | (plan) | |
 | C4 | WP3 Dashboards table integration: sort/filter survival, debounced requests, Escape, reload | built, unreleased (#226) | `docs/specs/layout-wp3-table-integration.md` | C3 built (done) |
-| C5 | WP4 phone layout, themes, docs | in progress (agent started 2026-12-11, no PR yet) | `layout-wp4-phone-themes-docs.md` | C4 |
+| C5 | WP4 phone layout, themes, docs | in progress, planned for 0.6.0 (owner 2026-12-11, PR #278) | `layout-wp4-phone-themes-docs.md` | C4 |
 | C6 | WP5 open the panel from a card | dropped (owner 2026-10-18) | | |
 | C7 | screen-reader pass and a comparison with Tableau Desktop | blocked | plan, "What is unverified" | the owner (no screen reader or Tableau here) |
 
@@ -216,7 +216,7 @@ Answers of 2026-12-11:
 - **Worktrees:** keep `agents-hard-rules` and `corpus-check` (unpushed work lives only there).
 - **Closed pipe** with `2>&1 | head`: fix in 0.6.0 (#265).
 - **WP7 slice 2 Q2 and Q4:** parked.
-- **Style packages:** start B3, B4 and B5 for 0.6.1, in that order (B3 first; B4 and B5 after it merges). The Tableau check stays the owner's, later; output is stated as schema-valid, not opened in Tableau.
+- **Style packages:** start B3, B4 and B5, in that order (B3 first; B4 and B5 after it merges). B3 and C5 go into 0.6.0 (owner, later the same day); B4 and B5 are for 0.6.1. The Tableau check stays the owner's, later; output is stated as schema-valid, not opened in Tableau.
 - **Roadmap:** add the screenshots refresh (done: row under "Other open items").
 
 ## Owner questions still open
