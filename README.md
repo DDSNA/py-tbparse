@@ -118,6 +118,8 @@ The app shows what the workbook *describes*, not your data itself, and it does n
 
 One row per dashboard: how many worksheets it shows and which, its size, and how many filters, parameter controls and actions it has. For the example, Dashboard 1 shows Sheet 1 to Sheet 4, has an automatic size and 2 filters.
 
+Click a row (or press Enter on it) to open the layout panel beside the table, or under it on a phone: a drawing of the dashboard's zones and a list of every zone with its place and hints such as "inside" or "crosses". Hover or focus a line to light up its zone, click or press Enter to select it, use the arrow keys to move through the list, and press Escape to clear the selection and then to close the panel. **All columns** in the panel opens the full row. The drawing is a sketch from stored positions, not how Tableau draws it, and a note under it says when it is only provisional (zones overlap, positions go past the grid, zones have no position). On a phone the list comes first, then the note, then the drawing.
+
 Click **Cards** above the table for one card per dashboard instead: a small sketch of its layout, counts, the sheet, filter and parameter names, and a button that opens Dashboard sheets for just that dashboard. **Table** switches back; the app remembers your choice.
 
 ![The Dashboards table: Dashboard 1, 4 worksheets, Sheet 1; Sheet 2; Sheet 3; Sheet 4, size automatic, 2 filters, 0 parameters](https://raw.githubusercontent.com/DDSNA/py-tbparse/main/docs/guide-dashboards.png)
