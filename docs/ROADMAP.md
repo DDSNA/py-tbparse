@@ -65,13 +65,13 @@ Owner decisions: build all of slice 2, one pull request per package (2026-10-16)
 | --- | --- | --- | --- | --- |
 | B1 | 2a: style file v2, `style extract`, `style show --what` | built, released in 0.5.7 (#210) | (plan) | |
 | B2 | 2b: `style apply` for the workbook scope (fonts, workbook rules) | built, released in 0.5.7 (#213) | (plan) | |
-| B3 | 2c: dashboard defaults by zone role | paused (writers wait for the Tableau check) | `docs/specs/wp7-2c-dashboard-roles.md` | B2 built; owner question Q2 (what counts as explicit) |
-| B4 | 2d: sheet whitelist (`--scope sheets`) | paused (writers wait for the Tableau check) | `wp7-2d-sheet-whitelist.md` | B2 built (B3 recommended first); owner question Q4 (title runs) only for one test |
-| B5 | 2e: corpus smoke test and the GUI Formatting card | paused (writers wait for the Tableau check) | `wp7-2e-corpus-and-gui.md` | B3 (and B4 if the GUI should show sheets) |
-| B6 | 2f: docs and Tableau check rows 43, 45 | paused (writers wait for the Tableau check) | `wp7-2f-docs-and-tableau-check.md` | B3, B4, B5 |
-| B7 | slice 1b: inline ramps as named palettes | planned after 0.6.0 (owner 2026-11-20); needs a spec first | [wp7-style-plan.md](wp7-style-plan.md) section 7 | a spec |
-| B8 | slice 3: `apply_template(style=)`, `template make --with-style` | blocked | slice 2 plan, Q8 | Tableau check of slice 2 (rows 42 to 44) |
-| B9 | Tableau checks 40 to 44 (palettes, fonts, dashboard defaults, keep vs force) | blocked | [tableau-check.md](tableau-check.md) | the owner runs them, later, no date |
+| B3 | Style the parts of a dashboard by role (title, text, filter and so on), step 2c | paused (writers wait for the Tableau check) | `docs/specs/wp7-2c-dashboard-roles.md` | B2 built; owner question Q2 (what counts as explicit) |
+| B4 | Style only the sheets you pick (`--scope sheets`), step 2d | paused (writers wait for the Tableau check) | `wp7-2d-sheet-whitelist.md` | B2 built (B3 recommended first); owner question Q4 (title runs) only for one test |
+| B5 | Formatting card in the app, and a test on real workbooks, step 2e | paused (writers wait for the Tableau check) | `wp7-2e-corpus-and-gui.md` | B3 (and B4 if the GUI should show sheets) |
+| B6 | Docs and Tableau check rows for the formatting features (rows 43 and 45), step 2f | paused (writers wait for the Tableau check) | `wp7-2f-docs-and-tableau-check.md` | B3, B4, B5 |
+| B7 | Turn colour ramps written inside a workbook into named palettes (slice 1b) | planned after 0.6.0 (owner 2026-11-20); needs a spec first | [wp7-style-plan.md](wp7-style-plan.md) section 7 | a spec |
+| B8 | Templates that carry a style: `apply_template(style=)` and `template make --with-style` (slice 3) | blocked | slice 2 plan, Q8 | Tableau check of slice 2 (rows 42 to 44) |
+| B9 | Your Tableau checks 40 to 44 for the style features (palettes, fonts, dashboard defaults, keep vs force) | blocked | [tableau-check.md](tableau-check.md) | the owner runs them, later, no date |
 
 The plan's own advice (Q1) was not to start 2c to 2e before Tableau check 40 is back. The owner has since said he will run the checks later, so B3 to B6 wait; B8 and B9 stay blocked.
 
