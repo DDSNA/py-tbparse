@@ -311,7 +311,7 @@ def _cardinality_rows():
 
 def test_relationship_cardinality_and_integrity_columns():
     rows = _cardinality_rows()
-    assert len(rows) == 3
+    assert len(rows) == 5
     r = rows["Orders"]
     assert r["left_cardinality"] == ""
     assert r["right_cardinality"] == "one"
@@ -333,3 +333,15 @@ def test_relationship_cardinality_absent_is_empty():
     for col in ("cardinality", "left_cardinality", "right_cardinality",
                 "left_referential_integrity", "right_referential_integrity"):
         assert r[col] == ""
+
+
+def test_relationship_cardinality_both_ends_unique_is_one_to_one():
+    r = _cardinality_rows()["Pairs"]
+    assert (r["left_cardinality"], r["right_cardinality"]) == ("one", "one")
+    assert r["cardinality"] == "one-to-one"
+
+
+def test_relationship_cardinality_left_only_unique():
+    r = _cardinality_rows()["Solo"]
+    assert (r["left_cardinality"], r["right_cardinality"]) == ("one", "")
+    assert r["cardinality"] == "one-to-unknown"
