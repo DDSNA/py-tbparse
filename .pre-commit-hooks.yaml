@@ -2,13 +2,14 @@
 #
 #   repos:
 #     - repo: https://github.com/DDSNA/py-tbparse
-#       rev: v0.5.2            # a release tag
+#       rev: v0.6.0            # a release tag, 0.6.0 or later
 #       hooks:
 #         - id: py-tbparse-audit
 #           args: [--fail-on, warning]
 #
-# Each hook runs the command on every matching file and fails with the worst exit code (1 a finding
-# at --fail-on, 2 bad option, 3 a rule crashed, 4 unreadable file). Nothing is written or opened in
+# Each hook runs the command on every matching file and fails when any file fails; the hook's exit
+# code is the most important one by precedence (3 crash, 2 usage, 4 bad input, 5 refused, 6 integrity,
+# 7 partial, 1 finding at --fail-on; see docs/cli.md). Nothing is written or opened in
 # Tableau. Override `files:` to choose which workbooks are checked.
 - id: py-tbparse-audit
   name: py-tbparse audit (Tableau workbook findings)
