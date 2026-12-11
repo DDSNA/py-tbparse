@@ -657,3 +657,9 @@ button.stat:hover { border-color: var(--primary); transform: translateY(-2px); b
   .body-split > #tableWrap { flex: 1 1 auto; }
   .lpanel { flex: none; border-left: 0; border-top: 1px solid var(--border); max-height: none; }
 }
+
+/* export view */
+.export-list { margin: 0; padding-left: var(--space-5); display: grid; gap: var(--space-1); max-width: 70ch; font-size: var(--text-sm); }
+.export-warn { border-left: 4px solid var(--warning, var(--danger)); }
+.export-error { margin: 0; color: var(--danger); font-weight: 600; max-width: 70ch; overflow-wrap: anywhere; }
+.export-caveats[hidden], .export-error[hidden] { display: none; }

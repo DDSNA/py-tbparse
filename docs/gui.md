@@ -73,6 +73,18 @@ The open workbook and the target are never changed: both results are built in me
 
 The endpoints behind it (`GET /copy/dashboards`, `/copy/sheets`, `/copy/state`, `POST /copy/upload`, `/copy/slice-plan`, `/copy/slice-download`, `/copy/plan`, `/copy/download`, `/copy/clear`) take no path, so they also work in a shared server, and each browser has its own target.
 
+## Export
+
+**Export** in the sidebar (Workbook group; the address `#export` opens it) and the **Export workbook** button in the top bar, which shows once a workbook is open, both open the same page. It downloads the open workbook as one zip: `manifest.json`, `README.md`, `dictionary.md`, `tables/<name>.csv` and `.json` for every table, and `audit/findings.csv` and `.json` with every audit rule (the Audit view's skipped rules do not apply). CSV files are UTF-8 with a BOM, comma separated, CRLF line ends; JSON is a list of row objects. The download is named `<workbook-name>-export-<date>.zip`.
+
+- **The zip is not masked.** It holds formulas, SQL, connection details, server names and file paths exactly as they are in the workbook. The page says so and **Download zip** stays disabled until you tick the box that confirms you have read it. The server also refuses the request without the confirm flag.
+- **Sanitize first** is off by default. It writes the zip from a cleaned copy (user names and passwords, server, database and schema names, absolute folders, custom and initial SQL, extracts and comments removed; see [sanitize](sanitize.md)). It is a clean-up, not a guarantee: titles, field and table names, formulas and the user names inside them, parameter values and text boxes stay; custom and initial SQL becomes `SELECT 1`, so the audit in the zip differs from the audit of the original workbook. Review the files before you share them.
+- **Size.** The page shows a size labelled "about": a guess from the row counts, made before the zip exists.
+- **Building.** The button reads "Building ..." while the server works. One export runs at a time on a server: a second request at the same moment is answered with 409 ("Another export is running") and the page shows that message. A failure shows the server's message, with no path of the server in it.
+- **Nothing is stored.** The zip is built into a temporary file, streamed to the browser and deleted when it has been sent. It reuses the workbook already open in this session; there is no path or upload field, so it also works in a shared server.
+
+The endpoints are `GET /export/info` (name, file name, rough size) and `GET /export.zip?confirm=1[&sanitize=1]`. They are GET with the Host check and no body, and a request the browser marks `Sec-Fetch-Site: cross-site`, or that carries a foreign `Origin`, is refused (a client that sends neither header, such as curl, is served). The same zip from the command line comes later.
+
 ## Templates
 
 The **Templates** button in the top bar opens a view for filling a template with new data. It works with no workbook open, and **Back to workbook** (or **Back to start**) takes you out again. The address `#templates` opens it directly. The view has three steps, one card each:

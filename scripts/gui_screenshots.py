@@ -6,7 +6,7 @@
 
 States: start screen, overview (light and dark), fields (light and dark), field renames, relationship
 graph, the overview and fields at phone width (390 px), the Templates view, and Audit, Libraries, Styles and
-Slice and copy, each in light, dark and at phone width (files 12 to 23), and the Dashboards cards (files 24 to 26). Needs Playwright and Chromium (see the
+Slice and copy, each in light, dark and at phone width (files 12 to 23), the Dashboards cards (files 24 to 26) and the Export page (files 27 to 29). Needs Playwright and Chromium (see the
 browser-test setup in AGENTS.md); if `.browser-libs/` exists at the repo root its libraries, fonts and
 keyboard data are used, exactly as the browser tests do.
 
@@ -197,6 +197,30 @@ def _cards_states(browser, url, workbook, shot) -> None:
         page.close()
 
 
+def _export_states(browser, url, workbook, shot) -> None:
+    """The Export page in light, dark and at 390 px (files 27 to 29): ticked and with Sanitize first on, so the
+    enabled button and the caveats show. The date in the file name is fixed, so a screenshot does not change daily."""
+    number = 27
+    for suffix, scheme, width in (("light", "light", 1360), ("dark", "dark", 1360), ("phone", "light", 390)):
+        page = browser.new_page(viewport={"width": width, "height": 800}, color_scheme=scheme)
+        page.goto(url)
+        page.fill("#path", workbook)
+        page.click("#loadBtn")
+        page.wait_for_selector("#tableWrap .health, #tableWrap table", timeout=20000)
+        page.click("#exportTop")      # the top-bar entry point (issue 252)
+        page.wait_for_selector("#exportPage", timeout=10000)
+        page.check("#exportConfirm")
+        page.check("#exportSanitize")
+        page.evaluate("() => { const n = document.getElementById('exportPage');"
+                      " const w = document.createTreeWalker(n, NodeFilter.SHOW_TEXT);"
+                      " while (w.nextNode()) w.currentNode.textContent = w.currentNode.textContent.replace(/\\d{4}-\\d{2}-\\d{2}/, '2026-01-01'); }")
+        page.evaluate("() => { document.getElementById('tableWrap').scrollTop = 0; }")
+        _wait_settled(page)
+        shot(page, f"{number}-export-{suffix}.png")
+        number += 1
+        page.close()
+
+
 def capture(workbook: str, out: Path) -> list[str]:
     from playwright.sync_api import sync_playwright
 
@@ -258,6 +282,7 @@ def capture(workbook: str, out: Path) -> list[str]:
         _templates_states(browser, url, shot)
         _newer_views(browser, url, workbook, shot)
         _cards_states(browser, url, workbook, shot)
+        _export_states(browser, url, workbook, shot)
         browser.close()
     srv.shutdown()
     return names
