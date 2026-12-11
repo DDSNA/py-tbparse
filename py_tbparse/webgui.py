@@ -2743,17 +2743,19 @@ def _export_zip(handler, qs: dict) -> None:
     # click arrives, and that click would get a spurious 409. The cost is that a slow client keeps its finished
     # temp file (disk, not memory) while it downloads; that is one file per open download, deleted when it ends.
     fh = None
+    failure = None
     try:
         from .export import default_zip_name
 
         filename = default_zip_name(_export_name(parser))
-        try:
-            fh = build_export_file(parser, _export_flag(qs, "sanitize"))
-        except Exception as e:
-            handler._fail(e, "could not build the export", scrub=_export_scrub)
-            return
+        fh = build_export_file(parser, _export_flag(qs, "sanitize"))
+    except Exception as e:
+        failure = e
     finally:
         _EXPORT_LOCK.release()
+    if failure is not None:       # answered only after the release, so a quick retry never meets a stale 409
+        handler._fail(failure, "could not build the export", scrub=_export_scrub)
+        return
     try:
         size = os.fstat(fh.fileno()).st_size
         handler._answered = True

@@ -196,8 +196,9 @@ def test_a_failing_build_is_a_500_without_a_path_and_frees_the_lock(server, monk
     assert status == 500 and "could not build the export" in json.loads(body)["error"]
     for secret in ("/srv/private", "alice", "tbparse-export-abc123", str(FIXTURE.parent), "Traceback"):
         assert secret not in text
-    wait_lock_free()
-    assert get(server, "/export.zip?confirm=1")[0] == 500    # and a later request is answered, not stuck
+    # an immediate retry, no waiting: the 500 is sent only after the lock is released, so none gets a 409
+    statuses = [get(server, "/export.zip?confirm=1", wait=False)[0] for _ in range(60)]
+    assert statuses == [500] * 60
 
 
 def test_a_4xx_failure_is_scrubbed_too(server, monkeypatch):
