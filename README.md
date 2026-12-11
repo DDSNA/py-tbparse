@@ -27,7 +27,7 @@ This guide is about the app that runs in your web browser. You click; you do not
 
 Click a line with a small triangle to open it. Each part stands on its own, so jump to the screen you need.
 
-**The example.** Every picture uses one public workbook, `Brushing_Superstore_Sales_Map.twb` from [github.com/1230harry/TeamOne_MSc_Group_Project](https://github.com/1230harry/TeamOne_MSc_Group_Project) (MIT licence), built on Tableau's "Sample - Superstore" data, saved here as `superstore-sales-map.twb`. It has one dashboard, four worksheets, three tables (Orders, People and Returns), seven calculated fields and four parameters. The pictures were taken with version 0.5.4.
+**The example.** Every picture uses one public workbook, `Brushing_Superstore_Sales_Map.twb` from [github.com/1230harry/TeamOne_MSc_Group_Project](https://github.com/1230harry/TeamOne_MSc_Group_Project) (MIT licence), built on Tableau's "Sample - Superstore" data, saved here as `superstore-sales-map.twb`. It has one dashboard, four worksheets, three tables (Orders, People and Returns), seven calculated fields and four parameters. The pictures were taken with version 0.6.0.
 
 ### Get started
 

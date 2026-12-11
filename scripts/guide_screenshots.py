@@ -69,11 +69,11 @@ def _env() -> dict:
     return env
 
 
-def _inputs(tmp: Path) -> dict:
+def _inputs(tmp: Path, source: Path = CORPUS) -> dict:
     from py_tbparse import sanitize
 
     wb = tmp / NAME
-    sanitize(str(CORPUS), str(wb))
+    sanitize(str(source), str(wb))
     target = tmp / "target" / "superstore-copy.twb"
     target.parent.mkdir()
     shutil.copyfile(wb, target)
@@ -84,14 +84,14 @@ def _inputs(tmp: Path) -> dict:
     return {"wb": wb, "target": target, "tps": tps, "csv": csv}
 
 
-def capture(out: Path, files: dict) -> list[str]:
+def capture(out: Path, files: dict, version: str = "") -> list[str]:
     from playwright.sync_api import sync_playwright
 
     from py_tbparse import webgui
 
     out.mkdir(parents=True, exist_ok=True)
     env = _env()
-    webgui.__version__ = re.search(r'^version = "([^"]+)"', (ROOT / "pyproject.toml").read_text(), re.M).group(1)
+    webgui.__version__ = version or re.search(r'^version = "([^"]+)"', (ROOT / "pyproject.toml").read_text(), re.M).group(1)
     srv = ThreadingHTTPServer(("127.0.0.1", 0), webgui.Handler)
     threading.Thread(target=srv.serve_forever, daemon=True).start()
     url = "http://%s:%d" % srv.server_address
@@ -243,12 +243,15 @@ def capture(out: Path, files: dict) -> list[str]:
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--out", default=str(ROOT / "docs"), help="folder for the PNGs (default: docs/)")
+    ap.add_argument("--workbook", default=str(CORPUS), help="the example workbook (default: the corpus copy)")
+    ap.add_argument("--version", default="", help="version shown in the page header (default: pyproject.toml's)")
     args = ap.parse_args()
-    if not CORPUS.exists():
-        print("missing", CORPUS, "- run scripts/fetch_corpus.py first")
+    source = Path(args.workbook)
+    if not source.exists():
+        print("missing", source, "- run scripts/fetch_corpus.py first, or pass --workbook")
         return 1
     with tempfile.TemporaryDirectory() as tmp:
-        names = capture(Path(args.out), _inputs(Path(tmp)))
+        names = capture(Path(args.out), _inputs(Path(tmp), source), args.version)
     print(f"captured {len(names)} screenshots in {args.out}")
     return 0
 
