@@ -1686,16 +1686,21 @@ _SUBCOMMANDS = {
 }
 
 
-def _stdout_to_devnull() -> None:
-    """Point file descriptor 1 at the null device, so the flush Python does at shutdown cannot fail again."""
+def _to_devnull(stream) -> None:
+    """Point the file descriptor behind ``stream`` (1 for stdout, 2 for stderr) at the null device, so the flush
+    Python does at shutdown cannot fail again."""
     try:
         fd = os.open(os.devnull, os.O_WRONLY)
         try:
-            os.dup2(fd, sys.stdout.fileno())
+            os.dup2(fd, stream.fileno())
         finally:
             os.close(fd)
     except (OSError, ValueError, AttributeError):
-        pass   # stdout has no file descriptor (captured by a test runner, replaced by a host program)
+        pass   # no file descriptor (captured by a test runner, replaced by a host program)
+
+
+def _stdout_to_devnull() -> None:
+    _to_devnull(sys.stdout)
 
 
 def _is_closed_pipe(e: BaseException) -> bool:
@@ -1744,11 +1749,12 @@ def _flush_stdout() -> None:
             raise
 
 
-class _PipeSafeStdout:
-    """Stands in for ``sys.stdout`` while a command runs. When the reader goes away (``| head``) the first failed
-    write or flush points file descriptor 1 at the null device and every later write is dropped, so the command
-    keeps running to its real result and ``main`` returns that exit code (findings 1, refusal 5, crash 3, ...)
-    instead of 0. Anything else (a full disk, say) is raised as before."""
+class _PipeSafeStream:
+    """Stands in for ``sys.stdout`` (and ``sys.stderr``) while a command runs. When the reader goes away
+    (``| head``, or ``2>&1 | head`` where both share the pipe) the first failed write or flush points the stream's
+    file descriptor at the null device and every later write is dropped, so the command keeps running to its real
+    result and ``main`` returns that exit code (findings 1, refusal 5, crash 3, ...) instead of 0. Anything else
+    (a full disk, say) is raised as before."""
 
     def __init__(self, stream) -> None:
         self._stream = stream
@@ -1758,7 +1764,7 @@ class _PipeSafeStdout:
         if not _is_closed_pipe(e):
             raise e
         self._closed = True
-        _stdout_to_devnull()
+        _to_devnull(self._stream)
 
     def write(self, text):
         if self._closed:
@@ -1781,14 +1787,26 @@ class _PipeSafeStdout:
         return getattr(self._stream, name)
 
 
+def _settle(stream) -> None:
+    """Flush a real stream while ``main`` can still handle a failure. Bytes left in its buffer would otherwise be
+    flushed at interpreter shutdown, and a closed (shared) pipe turns that into exit code 120. On any failure
+    the descriptor goes to the null device; there is nothing useful left to say about it."""
+    try:
+        stream.flush()
+    except (OSError, ValueError):
+        _to_devnull(stream)
+
+
 def main(argv: list[str] | None = None) -> int:
     """Run the command line and return its exit code. Every exception that escapes a command is mapped here
     with ``errors.exit_code_for``; ``SystemExit`` (argparse usage errors, ``--help``) passes through.
 
     A closed output pipe never changes the result: output is discarded from then on and the command's own exit
-    code is returned (see ``_PipeSafeStdout``). ``BrokenPipeError`` that still escapes (not from stdout) is 0."""
-    real = sys.stdout
-    sys.stdout = _PipeSafeStdout(real)
+    code is returned (see ``_PipeSafeStream``), for stdout and for stderr alike. ``BrokenPipeError`` that still
+    escapes (not from stdout or stderr) is 0."""
+    real, real_err = sys.stdout, sys.stderr
+    sys.stdout = _PipeSafeStream(real)
+    sys.stderr = _PipeSafeStream(real_err)
     try:
         code = _main(argv)
         _flush_stdout()
@@ -1799,7 +1817,9 @@ def main(argv: list[str] | None = None) -> int:
             return int(ExitCode.OK)
         return _fail(e)
     finally:
-        sys.stdout = real
+        sys.stdout, sys.stderr = real, real_err
+        _settle(real_err)
+        _settle(real)
 
 
 def _main(argv: list[str] | None) -> int:
