@@ -23,6 +23,9 @@ from py_tbparse import (   # noqa: E402
     cli,
     extract_style,
     load_style,
+    integrity_check,
+    make_scaffold,
+    apply_scaffold,
     plan_style,
     read_palettes,
 )
@@ -233,15 +236,14 @@ def test_unsupported_reported(tmp_path):
     by = {}
     for r in plan.itertuples():
         by.setdefault(r.scope, set()).add(r.action)
-    assert by == {"workbook": {"add"}, "dashboards": {"unsupported"}}
-    assert "WP7-2c" in plan[plan["scope"] == "dashboards"]["reason"].iloc[0]
-    sheets = plan_style(BARE, V2, scopes=("sheets",))
+    assert by == {"workbook": {"add"}, "dashboards": {"add"}}      # dashboards are built since 2c
+    sheets = plan_style(BARE, V2, scopes=("sheets",))              # sheets stay unsupported until 2d
     assert list(sheets["action"]) == ["unsupported"] and "WP7-2d" in sheets["reason"][0]
     rep = {}
-    apply_style(BARE, V2, tmp_path / "o.twb", report=rep)
-    assert rep["counts"]["dashboards"]["unsupported"] == 10 and rep["counts"]["workbook"]["added"] == 6
-    assert rep["unsupported"][0].startswith("dashboards: ")
-    # nothing of the dashboard section reached the file: the zones are as they were
+    apply_style(BARE, V2, tmp_path / "o.twb", scopes=("workbook", "sheets"), report=rep)
+    assert rep["counts"]["sheets"]["unsupported"] == 1 and rep["counts"]["workbook"]["added"] == 6
+    assert rep["unsupported"][0].startswith("sheets: ")
+    # with the sheets scope only, no dashboard formatting reached the file
     assert _doc((tmp_path / "o.twb").read_bytes()).xpath("count(//dashboard//zone-style)") == \
         etree.parse(BARE).xpath("count(//dashboard//zone-style)")
     with pytest.raises(StyleError, match="unknown scope"):
@@ -255,8 +257,8 @@ def test_self_apply_is_noop(tmp_path):
         data = build_styled(wb, style, scopes=("workbook",), report=rep)
         assert rep["added"] == [] and rep["skipped"] == [] and rep["forced"] == []
         assert _c14n(data) == _c14n(wb), wb
-        plan = plan_style(wb, style)                                # default scopes: only same / unsupported
-        assert set(plan["action"]) <= {"same", "unsupported"}
+        plan = plan_style(wb, style)                                # default scopes: same, or a kept mixed value
+        assert set(plan["action"]) <= {"same", "skip", "no-target"}
         assert not (plan["scope"].eq("workbook") & plan["action"].eq("skip")).any()
     # a workbook given directly as the style is extracted on the fly: the same thing
     assert set(plan_style(SRC, SRC, scopes=("workbook",))["action"]) == {"same"}
@@ -464,11 +466,11 @@ def test_cli_write_exit_codes(tmp_path, capsys):
     assert cli.main(["style", "apply", str(STYLE / "bad-format.style.json"), BARE]) == 4
     assert cli.main(["style", "apply", str(V2), BARE, "--scope", "elsewhere"]) == 4
     capsys.readouterr()
-    # exit 2: something unsupported (dashboard formatting is not built yet) but the rest was written
+    # exit 7: something unsupported (sheet formatting is not built yet) but the rest was written
     out2 = tmp_path / "o2.twb"
-    assert cli.main(["style", "apply", str(V2), BARE, "--write", "-o", str(out2)]) == 7
+    assert cli.main(["style", "apply", str(V2), BARE, "--scope", "workbook,sheets", "--write", "-o", str(out2)]) == 7
     err = capsys.readouterr().err
-    assert out2.exists() and "unsupported 10" in err and "not written (unsupported or no target)" in err
+    assert out2.exists() and "unsupported 1" in err and "not written (unsupported or no target)" in err
     # a skip is not an error: the format was kept and it says so
     out3 = tmp_path / "o3.twb"
     assert cli.main(["style", "apply", str(V2), TARGET, "--scope", "workbook", "--write", "-o", str(out3)]) == 0
@@ -486,3 +488,285 @@ def test_cli_palettes_flag(tmp_path, capsys):
     off = tmp_path / "np.twb"
     assert cli.main(["style", "apply", str(V2), BARE, "--scope", "workbook", "--write", "-o", str(off)]) == 0
     assert read_palettes(off) == [] and load_style(V2)["version"] == 2
+
+
+# ---- WP7-2c: dashboard roles and rules --------------------------------------------------------------------------
+
+ROLE_STYLE = _style(fonts={}, workbook_rules=[], sheet_defaults=[])
+D_ONLY = ("dashboards",)
+
+
+def _zone(doc, zid, db="setTest"):
+    return doc.xpath("/workbook/dashboards/dashboard[@name=$d]//zones//zone[@id=$i]", d=db, i=str(zid))[0]
+
+
+def _variant(tmp_path, source, edit, name="v.twb"):
+    """A copy of a fixture with `edit(tree)` applied (the fixtures stay as they are)."""
+    tree = etree.parse(source)
+    edit(tree)
+    path = tmp_path / name
+    path.write_bytes(etree.tostring(tree, xml_declaration=True, encoding="utf-8"))
+    return str(path)
+
+
+def _two_dashboards(tree):
+    dashboards = tree.xpath("/workbook/dashboards")[0]
+    second = etree.fromstring(etree.tostring(dashboards[0]))
+    second.set("name", "other")
+    for sid in second.xpath(".//simple-id"):
+        sid.set("uuid", "{00000000-0000-0000-0000-000000000001}")
+    dashboards.append(second)
+
+
+def test_roles_classified():
+    plan = plan_style(TARGET, ROLE_STYLE, scopes=D_ONLY, force=True)
+    roles = {}
+    for r in plan.itertuples():
+        role, _, zid = r.where.split(" ")[0], None, r.where.split(" ")[-1]
+        roles.setdefault(role, set()).add(zid)
+    assert roles == {"root": {"4"}, "container": {"7", "8"}, "sheet": {"3", "5", "9"}, "title": {"6"}} \
+        or (set(roles) == {"root", "container", "sheet", "title", "dash-title"} and "10" not in str(roles))
+    assert not plan["where"].str.endswith(" 10").any() and not plan["where"].str.endswith(" 11").any()
+    assert not plan["where"].str.startswith("filter").any()
+
+
+def test_bare_target_gets_zone_styles(tmp_path):
+    data = build_styled(BARE, ROLE_STYLE, scopes=D_ONLY)
+    doc = _doc(data)
+    for zid, expect in (("4", ["background-color", "margin"]), ("6", ["background-color", "padding"]),
+                        ("3", ["border-color", "border-style", "border-width", "margin"]), ("7", ["margin"])):
+        z = _zone(doc, zid)
+        assert z[-1].tag == "zone-style", zid                      # last child of the zone
+        assert [f.get("attr") for f in z[-1]] == expect
+    assert new_schema_errors(BARE, data) == []
+    out = tmp_path / "o.twb"
+    out.write_bytes(data)
+    parser = TwbParser(str(out))
+    assert parser.xml_doc.xpath("count(//dashboard)") == 1
+    assert integrity_check(parser.xml_doc) == integrity_check(TwbParser(BARE).xml_doc)
+
+
+def test_zone_style_is_last_child():
+    doc = _doc(build_styled(BARE, ROLE_STYLE, scopes=D_ONLY))
+    z = _zone(doc, 7)
+    assert [c.tag for c in z] == ["zone", "zone", "zone-style"]
+    root = _zone(doc, 4)
+    assert root[-1].tag == "zone-style" and [c.tag for c in root][:3] == ["zone", "zone", "zone"]
+
+
+def test_background_only_on_root():
+    style = _style(fonts={}, workbook_rules=[], sheet_defaults=[], dashboard={"background": "#EEEEEE"})
+    doc = _doc(build_styled(BARE, style, scopes=D_ONLY))
+    got = doc.xpath("//dashboard//zone-style/format[@attr='background-color']")
+    assert [f.getparent().getparent().get("id") for f in got] == ["4"] and got[0].get("value") == "#EEEEEE"
+
+
+def test_unnamed_role_zones_untouched():
+    before = _doc(Path(BARE).read_bytes())
+    after = _doc(build_styled(BARE, ROLE_STYLE, scopes=D_ONLY))
+    for zid in (10, 11):
+        assert etree.tostring(_zone(before, zid), with_tail=False) == etree.tostring(_zone(after, zid), with_tail=False)
+    tfter = _doc(build_styled(TARGET, ROLE_STYLE, scopes=D_ONLY, force=True))
+    assert etree.tostring(_zone(etree.parse(TARGET), 10), with_tail=False) == etree.tostring(_zone(tfter, 10), with_tail=False)
+
+
+def test_device_layouts_untouched(tmp_path):
+    block = ("<devicelayouts><devicelayout name='Phone' auto-generated='true'><zones><zone h='100000' id='20' "
+             "type-v2='layout-basic' w='100000' x='0' y='0'><zone-style><format attr='margin' value='4' />"
+             "</zone-style></zone></zones></devicelayout></devicelayouts>")
+    text = Path(BARE).read_text(encoding="utf-8").replace("</zones>\n", "</zones>\n" + block + "\n", 1)
+    assert block in text
+    path = tmp_path / "dev.twb"
+    path.write_text(text, encoding="utf-8")
+    plan = plan_style(str(path), ROLE_STYLE, scopes=D_ONLY, force=True)
+    assert not plan["where"].str.endswith(" 20").any()
+    data = build_styled(str(path), ROLE_STYLE, scopes=D_ONLY, force=True)
+    old = etree.tostring(etree.parse(str(path)).xpath("//devicelayouts")[0])
+    assert etree.tostring(_doc(data).xpath("//devicelayouts")[0]) == old
+    assert new_schema_errors(str(path), data) == []
+
+
+def test_missing_title_zone_is_no_target(tmp_path):
+    def drop(tree):
+        z = _zone(tree, 6)
+        z.getparent().remove(z)
+    path = _variant(tmp_path, TARGET, drop)
+    plan = plan_style(path, ROLE_STYLE, scopes=D_ONLY)
+    gone = plan[plan["action"] == "no-target"]
+    assert list(gone["where"]) == ["title"] and "no title zone" in gone["reason"].iloc[0]
+    rep = {}
+    data = build_styled(path, ROLE_STYLE, scopes=D_ONLY, report=rep)
+    assert rep["counts"]["dashboards"]["no_target"] == 1 and rep["no_target"] == ["dashboards: title/"]
+    assert _doc(data).xpath("count(//zone[@type-v2='title'])") == 0
+
+
+def test_dashboard_filter_and_unknown_name(tmp_path):
+    path = _variant(tmp_path, BARE, _two_dashboards)
+    data = build_styled(path, ROLE_STYLE, scopes=D_ONLY, dashboards=["setTest"])
+    doc = _doc(data)
+    assert doc.xpath("count(//dashboard[@name='setTest']//zone-style)") > 0
+    assert doc.xpath("count(//dashboard[@name='other']//zone-style)") == 0
+    assert set(plan_style(path, ROLE_STYLE, scopes=D_ONLY, dashboards=["other"])["target"]) == {"other"}
+    with pytest.raises(StyleError, match="setTest"):
+        plan_style(path, ROLE_STYLE, scopes=D_ONLY, dashboards=["Nope"])
+
+
+def test_explicit_zone_format_kept():
+    style = _style(fonts={}, workbook_rules=[], sheet_defaults=[], dashboard={"roles": {"sheet": {"margin": "4"}}})
+    plan = plan_style(TARGET, style, scopes=D_ONLY)
+    assert set(plan["action"]) == {"skip"} and set(plan["current"]) == {"1"}
+    kept = _doc(build_styled(TARGET, style, scopes=D_ONLY))
+    assert kept.xpath("//zone[@id='3']/zone-style/format[@attr='margin']/@value") == ["1"]
+    idx = [f.get("attr") for f in etree.parse(TARGET).xpath("//zone[@id='3']/zone-style")[0]].index("margin")
+    forced = _doc(build_styled(TARGET, style, scopes=D_ONLY, force=True))
+    fmts = forced.xpath("//zone[@id='3']/zone-style")[0]
+    assert fmts[idx].get("attr") == "margin" and fmts[idx].get("value") == "4"
+    assert set(plan_style(TARGET, style, scopes=D_ONLY, force=True)["action"]) == {"force"}
+
+
+def test_boilerplate_counted(tmp_path):
+    def boiler(tree):
+        z = _zone(tree, 3)
+        zs = etree.SubElement(z, "zone-style")
+        etree.SubElement(zs, "format", attr="margin", value="4")
+    path = _variant(tmp_path, BARE, boiler)
+    style = _style(fonts={}, workbook_rules=[], sheet_defaults=[], dashboard={"roles": {"sheet": {"margin": "8"}}})
+    rep = {}
+    plan = plan_style(path, style, scopes=D_ONLY)
+    assert sorted(plan["action"]) == ["add", "add", "skip"]
+    build_styled(path, style, scopes=D_ONLY, report=rep)
+    assert rep["boilerplate_kept"] == 1 and rep["counts"]["dashboards"]["skipped"] == 1
+    other = {}
+    build_styled(TARGET, style, scopes=D_ONLY, report=other)       # margin 1 is not boilerplate
+    assert other["boilerplate_kept"] == 0
+
+
+def test_same_value_is_same_for_zones(tmp_path):
+    def lower(tree):
+        z = _zone(tree, 6)
+        zs = etree.SubElement(z, "zone-style")
+        etree.SubElement(zs, "format", attr="background-color", value="#1a3a5c")
+    path = _variant(tmp_path, BARE, lower)
+    plan = plan_style(path, ROLE_STYLE, scopes=D_ONLY)
+    row = plan[(plan["where"] == "title zone 6") & (plan["attr"] == "background-color")]
+    assert list(row["action"]) == ["same"]
+
+
+def test_dashboard_rules_written(tmp_path):
+    style = _style(fonts={}, workbook_rules=[], sheet_defaults=[], dashboard={"rules": ROLE_STYLE["dashboard"]["rules"]})
+    doc = _doc(build_styled(BARE, style, scopes=D_ONLY))
+    db = doc.xpath("//dashboard")[0]
+    assert len(db.findall("style")) == 1                           # the empty <style /> was reused
+    kids = [c.tag for c in db if isinstance(c.tag, str)]
+    assert kids.index("style") + 1 == kids.index("size")
+    assert db.xpath("style/style-rule[@element='dash-title']/format/@value") == ["Segoe UI Semibold"]
+    assert new_schema_errors(BARE, etree.tostring(doc)) == []
+
+    def no_style(tree):
+        st = tree.xpath("//dashboard/style")[0]
+        st.getparent().remove(st)
+    path = _variant(tmp_path, BARE, no_style)
+    data = build_styled(path, style, scopes=D_ONLY)
+    db = _doc(data).xpath("//dashboard")[0]
+    kids = [c.tag for c in db if isinstance(c.tag, str)]
+    assert kids[:2] == ["style", "size"] and len(db.findall("style")) == 1
+    assert new_schema_errors(path, data) == []
+
+
+def test_dashboard_rule_kept_and_forced():
+    style = _style(fonts={}, workbook_rules=[], sheet_defaults=[], dashboard={"rules": [
+        {"element": "dash-title", "formats": [{"attr": "font-family", "value": "Other Face"}]}]})
+    rows = plan_style(SRC, style, scopes=D_ONLY)
+    assert list(rows["action"]) == ["skip"]
+    forced = plan_style(SRC, style, scopes=D_ONLY, force=True)
+    assert list(forced["action"]) == ["force"]
+    doc = _doc(build_styled(SRC, style, scopes=D_ONLY, force=True))
+    assert doc.xpath("//dashboard/style/style-rule[@element='dash-title']/format[@attr='font-family']/@value") == ["Other Face"]
+
+
+def test_on_clash_fail_on_zone_writes_nothing(tmp_path):
+    out = tmp_path / "o.twb"
+    with pytest.raises(StyleError, match="already set"):
+        apply_style(TARGET, ROLE_STYLE, out, scopes=D_ONLY, on_clash="fail")
+    assert not out.exists()
+
+
+def test_self_apply_is_noop_for_dashboards():
+    for wb in (SRC, TARGET, BARE):
+        style = extract_style(wb)
+        plan = plan_style(wb, style, scopes=D_ONLY)
+        assert set(plan["action"]) <= {"same", "skip", "no-target"}, wb
+        before = etree.tostring(etree.parse(wb).getroot())
+        data = build_styled(wb, style, scopes=D_ONLY)
+        assert _c14n(data) == _c14n(before), wb
+
+
+def test_storyboard_and_zoneless_report(tmp_path):
+    def odd(tree):
+        dashboards = tree.xpath("/workbook/dashboards")[0]
+        story = etree.fromstring(etree.tostring(dashboards[0]))
+        story.set("name", "story")
+        story.set("type", "storyboard")
+        zoneless = etree.fromstring(etree.tostring(dashboards[0]))
+        zoneless.set("name", "nozones")
+        zoneless.remove(zoneless.find("zones"))
+        dashboards.extend([story, zoneless])
+    path = _variant(tmp_path, BARE, odd)
+    plan = plan_style(path, ROLE_STYLE, scopes=D_ONLY)
+    for name, why in (("story", "storyboard"), ("nozones", "no zones")):
+        mine = plan[(plan["target"] == name) & (plan["attr"] == "")]
+        assert set(mine["action"]) == {"no-target"} and len(mine) == 4 and why in mine["reason"].iloc[0]
+    assert set(plan[plan["target"] == "setTest"]["action"]) == {"add"}
+    build_styled(path, ROLE_STYLE, scopes=D_ONLY)
+
+
+def test_scaffold_still_works(tmp_path):
+    out = tmp_path / "styled.twb"
+    apply_style(BARE, ROLE_STYLE, out, scopes=D_ONLY)
+    scaffold = make_scaffold(str(out), "setTest")
+    new = apply_scaffold(str(out), scaffold, "Copy", ["Sheet 1", "Sheet 2"], output_path=tmp_path / "scaf.twb", allow_empty=True)
+    assert integrity_check(TwbParser(new).xml_doc) == []
+
+
+def test_twbx_dashboard_restyle(tmp_path):
+    src = tmp_path / "w.twbx"
+    with zipfile.ZipFile(src, "w") as z:
+        z.writestr("w.twb", Path(BARE).read_bytes())
+        z.writestr("Data/readme.txt", b"member")
+    out = apply_style(str(src), ROLE_STYLE, tmp_path / "w_styled.twbx", scopes=D_ONLY)
+    with zipfile.ZipFile(src) as a, zipfile.ZipFile(out) as b:
+        assert a.namelist() == b.namelist()
+        assert a.read("Data/readme.txt") == b.read("Data/readme.txt")
+        assert b"zone-style" in b.read("w.twb") and a.read("w.twb") != b.read("w.twb")
+
+
+def test_cli_dashboards_scope(tmp_path, capsys):
+    out = tmp_path / "d.twb"
+    assert cli.main(["style", "apply", str(V2), BARE, "--scope", "dashboards", "--write", "-o", str(out)]) == 0
+    err = capsys.readouterr().err
+    assert "dashboards: applied 19 (added 19, forced 0)" in err and "has been opened in Tableau" in err
+    assert out.exists() and new_schema_errors(BARE, out.read_bytes()) == []
+    # a plan on the target keeps formats: the boilerplate line appears when kept values are Tableau's defaults
+    assert cli.main(["style", "apply", str(V2), TARGET, "--scope", "dashboards"]) == 0
+    err = capsys.readouterr().err
+    assert "would be kept" in err
+    o2 = tmp_path / "d2.twb"
+    assert cli.main(["style", "apply", str(V2), TARGET, "--scope", "dashboards", "--write", "-o", str(o2)]) == 0
+    err = capsys.readouterr().err
+    assert "skipped" in err
+    assert cli.main(["style", "apply", str(V2), TARGET, "--scope", "dashboards", "--dashboard", "Nope"]) == 4
+
+
+def test_cli_prints_boilerplate_line(tmp_path, capsys):
+    def boiler(tree):
+        zs = etree.SubElement(_zone(tree, 3), "zone-style")
+        etree.SubElement(zs, "format", attr="margin", value="4")
+    path = _variant(tmp_path, BARE, boiler)
+    sty = tmp_path / "m.style.json"
+    sty.write_text(json.dumps(_style(fonts={}, workbook_rules=[], sheet_defaults=[],
+                                     dashboard={"roles": {"sheet": {"margin": "8"}}})), encoding="utf-8")
+    assert cli.main(["style", "apply", str(sty), path, "--scope", "dashboards"]) == 0
+    assert "1 of them are values Tableau writes by default" in capsys.readouterr().err
+    assert cli.main(["style", "apply", str(sty), path, "--scope", "dashboards", "--write", "-o", str(tmp_path / "o.twb")]) == 0
+    err = capsys.readouterr().err
+    assert "1 of the kept formats are values Tableau writes by default (margin 4, no border); --force replaces them" in err

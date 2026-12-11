@@ -220,7 +220,7 @@ def test_sheet_copy_partial_refusal_is_7(tmp_path, capsys):
 
 def test_style_apply_partial_is_7(tmp_path):
     out = tmp_path / "o.twb"
-    assert code_of(["style", "apply", str(STYLE / "format.style.json"), str(STYLE / "format-bare.twb"), "--write",
+    assert code_of(["style", "apply", str(STYLE / "format.style.json"), str(STYLE / "format-bare.twb"), "--scope", "workbook,sheets", "--write",
                     "-o", str(out)]) == 7
     assert out.exists() and not ROWS[row("style apply")][7].lower().startswith("not used")
 

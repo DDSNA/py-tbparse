@@ -89,6 +89,10 @@ Palettes written by `py-tbparse style` have not been opened in Tableau. A five-m
 
 Status: not run. `py-tbparse style apply STYLE TARGET --scope workbook --write` adds a workbook `<style>` and `style-rule`s with fonts. Open the result next to the original and check: (1) it opens with no dialog; (2) Format > Workbook shows the fonts; (3) after save, close and reopen the fonts are still there (Tableau may drop a block it does not recognise); (4) a format the target already set (default run) is unchanged and is replaced with `--force`; (5) on a workbook whose only style is a feature-flagged `<_.fcp.*...style>` (most Tableau-written ones), the added plain `<style>` is not rejected. Files 42 and 44 of the check pack cover (1) to (4).
 
+## Dashboard defaults by zone role (`style apply --scope dashboards`)
+
+Status: not run; the output is schema-valid, not opened in Tableau. `py-tbparse style apply STYLE TARGET --scope dashboards --write` adds a `zone-style` (last child of the zone) to every root, container, sheet and title zone of the main layout, and rules for `dash-title`, `dash-subtitle` and `dash-text` into the dashboard's own `<style>`. Open the result next to the original and check: (1) it opens with no dialog; (2) the root background, borders and margins show on root, containers, sheets and the title zone; (3) filter, legend and text zones are unchanged; (4) after save, close and reopen the formats are still there; (5) the phone layout of a dashboard that has one keeps its old look and still works; (6) which wins between a zone format, a sheet rule and a workbook rule. File 43 of the check pack covers (1) to (4).
+
 ## Sliced workbooks (`slice`)
 
 Workbooks written by `py-tbparse slice` have not been opened in Tableau. The corpus is not in the repository (`python scripts/fetch_corpus.py` fetches it into `tests/corpus/files`). Make three files:
