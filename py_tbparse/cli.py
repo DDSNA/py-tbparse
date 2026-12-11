@@ -1087,7 +1087,7 @@ def build_style_arg_parser() -> argparse.ArgumentParser:
                     "the target already has is kept (even Tableau's own defaults) unless --force. This writes "
                     "the workbook and dashboard scopes by default; sheet formats (sheet_defaults) are written only "
                     "with --scope sheets. Exit codes: 4 error, 5 output exists or, under --on-clash fail, a format that would be kept; "
-                    "7 something was unsupported but the rest was written.",
+                    "7 a dashboard or sheet had no target (for example no title zone) but the rest was written.",
     )
     ap_apply.add_argument("style", metavar="STYLE", help="a .style.json, or a .twb/.twbx whose formatting is extracted")
     ap_apply.add_argument("target", metavar="TARGET", help=".twb or .twbx to restyle (it is not modified)")
