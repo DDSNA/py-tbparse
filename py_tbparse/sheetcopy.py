@@ -28,6 +28,7 @@ from typing import Iterable, Optional, Union
 
 from lxml import etree
 
+from . import _output
 from .errors import IntegrityError, OutputRefusedError, RefusedError, UsageError
 from . import library as _lib
 from .library import CLASH_POLICIES, LibraryClashError, LibraryError, _PARAMETERS, _unbracket
@@ -369,15 +370,14 @@ def copy_sheets(source, target, sheets: Iterable[str], output_path: Optional[str
         raise SheetCopyUsageError(f"output must end in {tpath.suffix}, got {out.suffix or 'no extension'}")
     sp = _parser(source)
     for p in (tpath, Path(sp.twbx_path or sp.path)):
-        if out.exists() and p.exists() and (out.resolve() == p.resolve() or out.samefile(p)):
+        if out.exists() and p.exists() and _output.is_same_file(out, p):
             raise OutputRefusedError(f"refusing to overwrite an input: {out}")
     if out.exists() and not overwrite:
         raise OutputRefusedError(f"refusing to overwrite existing file: {out}")
     data, report = build_sheet_copy(sp, tp, sheets, on_clash, strict)
     if report["copied"] == 0:
         raise SheetCopyRefused("no sheet could be copied; nothing written")
-    with open(out, "wb" if overwrite else "xb") as fh:
-        fh.write(data)
+    _output.write_new(out, data, overwrite)
     return str(out), report
 
 

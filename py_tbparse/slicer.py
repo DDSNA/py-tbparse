@@ -30,6 +30,7 @@ import copy
 from pathlib import Path
 from typing import Iterable, Optional, Union
 
+from . import _output
 from .errors import IntegrityError, OutputRefusedError, RefusedError, UsageError
 from ._xml import PathLike, PyTbparseError
 from .dashboards import integrity_check
@@ -230,7 +231,7 @@ def slice_workbook(
         source = Path(workbook.twbx_path or workbook.path)
         if out.suffix.lower() != source.suffix.lower():
             raise SliceUsageError(f"the output must end in {source.suffix}, got {out.suffix or 'no extension'}")
-        if out.exists() and source.exists() and (out.resolve() == source.resolve() or out.samefile(source)):
+        if out.exists() and source.exists() and _output.is_same_file(out, source):
             raise OutputRefusedError(f"refusing to overwrite the input workbook: {out}")
         if out.exists() and not overwrite:
             raise OutputRefusedError(f"refusing to overwrite existing file: {out} (use --overwrite)")

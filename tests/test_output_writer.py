@@ -233,3 +233,96 @@ def test_wrappers_adopted(tmp_path):
     assert str(e.value) == f"refusing to overwrite existing file: {s}"
     assert style._is_same_file(s, s)
     assert _leftovers(tmp_path, {"t.bin", "s.bin"}) == []
+
+
+# ---- follow-ups: fsync, symlink loop, atomic first write ----
+
+def test_fsync_is_called_before_replace(tmp_path, monkeypatch):
+    out = tmp_path / "a.bin"
+    out.write_bytes(b"old")
+    order = []
+    real_fsync, real_replace = os.fsync, os.replace
+    monkeypatch.setattr(os, "fsync", lambda fd: (order.append("fsync"), real_fsync(fd))[1])
+    monkeypatch.setattr(os, "replace", lambda a, b: (order.append("replace"), real_replace(a, b))[1])
+    write_new(out, b"new", overwrite=True)
+    assert order == ["fsync", "replace"]
+
+
+@pytest.mark.skipif(win, reason="symlinks need privileges on Windows")
+def test_symlink_loop_is_a_clean_oserror(tmp_path):
+    a, b = tmp_path / "a.twb", tmp_path / "b.twb"
+    a.symlink_to(b)
+    b.symlink_to(a)
+    src = tmp_path / "in.twb"
+    src.write_bytes(b"x")
+    with pytest.raises(OSError):                # never a RuntimeError from resolve()
+        write_new(a, b"data", False, inputs=[src])
+    try:
+        write_new(a, b"data", True, inputs=[src])   # newer Pythons resolve a loop without error
+    except OSError:
+        pass
+    assert src.read_bytes() == b"x"
+    assert not [p for p in tmp_path.iterdir() if p.name.endswith(".tmp")]
+
+
+def test_resolve_runtimeerror_becomes_oserror(tmp_path, monkeypatch):
+    """Python 3.9 raises RuntimeError from Path.resolve() on a symlink loop; any version must give OSError."""
+    def loop(self, *a, **k):
+        raise RuntimeError("Symlink loop from 'x'")
+
+    monkeypatch.setattr(Path, "resolve", loop)
+    with pytest.raises(OSError):
+        is_same_file(tmp_path / "nope", tmp_path / "other")
+
+
+def test_overwrite_of_missing_file_is_atomic(tmp_path, monkeypatch):
+    out = tmp_path / "a.bin"
+    seen = []
+    with pytest.raises(RuntimeError):
+        with open_new(out, overwrite=True) as fh:
+            fh.write(b"half")
+            fh.flush()
+            seen.append(sorted(p.name for p in tmp_path.iterdir()))
+            raise RuntimeError("boom")
+    assert not out.exists()                      # the target never held partial data
+    assert seen[0] != [] and "a.bin" not in seen[0]   # it was written to a temp file
+    assert _leftovers(tmp_path, set()) == []
+    calls = []
+    real = os.replace
+    monkeypatch.setattr(os, "replace", lambda a, b: (calls.append((a, b)), real(a, b))[1])
+    write_new(out, b"full", overwrite=True)
+    assert out.read_bytes() == b"full" and len(calls) == 1
+
+
+def test_missing_folder_error_names_the_output(tmp_path):
+    out = tmp_path / "nodir" / "a.bin"
+    for overwrite in (False, True):
+        with pytest.raises(FileNotFoundError) as e:
+            write_new(out, b"x", overwrite)
+        msg = str(e.value).replace("\\\\", "\\")     # Windows shows the path repr-escaped
+        assert out.name in msg and out.parent.name in msg and ".tmp" not in msg
+
+
+def test_overwrite_onto_a_directory_names_the_output(tmp_path):
+    out = tmp_path / "out.twb"
+    out.mkdir()
+    with pytest.raises(OSError) as e:
+        write_new(out, b"x", overwrite=True)
+    msg = str(e.value).replace("\\\\", "\\")
+    assert out.name in msg and ".tmp" not in msg
+    assert out.is_dir() and _leftovers(tmp_path, {"out.twb"}) == []
+
+
+@pytest.mark.skipif(win, reason="hard links of an open workbook differ on Windows")
+def test_rename_api_refuses_hardlinked_output_with_overwrite(tmp_path):
+    import shutil
+    from py_tbparse import TwbParser
+    from py_tbparse.rename import apply_field_renames
+    src = tmp_path / "in.twb"
+    shutil.copy(Path(__file__).parent / "fixtures" / "test_for_wenjie.twb", src)
+    link = tmp_path / "link.twb"
+    os.link(src, link)
+    before = src.read_bytes()
+    with pytest.raises(OutputRefusedError):
+        apply_field_renames(TwbParser(str(src)), None, str(link), overwrite=True)
+    assert src.read_bytes() == before

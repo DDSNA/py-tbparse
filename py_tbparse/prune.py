@@ -34,6 +34,7 @@ from typing import Optional, Union
 
 from lxml import etree
 
+from . import _output
 from .errors import OutputRefusedError, UsageError
 from ._xml import PathLike, PyTbparseError
 from .findings import Subject
@@ -402,7 +403,7 @@ def prune(
         source = Path(workbook.twbx_path or workbook.path)
         if out.suffix.lower() != source.suffix.lower():
             raise PruneUsageError(f"the output must end in {source.suffix}, got {out.suffix or 'no extension'}")
-        if out.exists() and source.exists() and (out.resolve() == source.resolve() or out.samefile(source)):
+        if out.exists() and source.exists() and _output.is_same_file(out, source):
             raise OutputRefusedError(f"refusing to overwrite the input workbook: {out}")
         if out.exists() and not overwrite:
             raise OutputRefusedError(f"refusing to overwrite existing file: {out} (use --overwrite)")

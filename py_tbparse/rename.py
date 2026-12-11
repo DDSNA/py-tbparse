@@ -23,6 +23,7 @@ from typing import Iterable, Optional, Union
 import pandas as pd
 from lxml import etree
 
+from . import _output
 from .errors import InputError, OutputRefusedError, UsageError
 from ._clean import is_missing
 from ._xml import PathLike, check_package, read_member
@@ -818,10 +819,9 @@ def apply_field_renames(
     out = Path(output_path) if output_path else Path(default_renamed_path(parser))
     if out.suffix.lower() != source.suffix.lower():
         raise UsageError(f"output must end in {source.suffix}, got {out.suffix or 'no extension'}")
-    if out.exists() and (out.resolve() == source.resolve() or not overwrite):
+    if out.exists() and (_output.is_same_file(out, source) or not overwrite):
         raise OutputRefusedError(f"refusing to overwrite existing file: {out}")
     data = build_renamed_workbook(parser, renames)
-    # "xb" refuses a file created since the exists() check, like the GUI does.
-    with open(out, "wb" if overwrite else "xb") as fh:
-        fh.write(data)
+    # refuses a file created since the exists() check, like the GUI does.
+    _output.write_new(out, data, overwrite)
     return str(out)

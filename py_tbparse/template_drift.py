@@ -32,6 +32,7 @@ from typing import Iterable, Optional, Union
 
 import pandas as pd
 
+from . import _output
 from .errors import OutputRefusedError
 from .findings import Subject, finding, rule, rule_ids, rules, run_rules
 from .multifile import MAX_FILES, FilePart, MultiSource, read_many
@@ -446,8 +447,8 @@ def save_union_answers(source, files, output: str, answers=None, datasource: Opt
         replaced = True
     if not replaced:
         raise TemplateError(f"the answers have no entry for datasource {name!r}; nothing to replace, nothing written")
-    with open(out, "x", encoding="utf-8") as fh:
-        fh.write(json.dumps(saved, indent=2))
+    _output.write_new(out, json.dumps(saved, indent=2).replace("\n", os.linesep).encode("utf-8"), False,
+                      exists_message=f"{out} exists; refusing to overwrite")
     return str(out)
 
 

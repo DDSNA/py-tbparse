@@ -25,6 +25,7 @@ from typing import Iterable, Optional, Union
 
 from lxml import etree
 
+from . import _output
 from .errors import OutputRefusedError, UsageError
 from ._xml import ANY_RELATION, PathLike, PyTbparseError, check_package, read_member
 from .parser import TwbParser
@@ -499,7 +500,7 @@ def sanitize(
     out = Path(output_path)
     if out.suffix.lower() not in (".twb", ".twbx"):
         raise SanitizeUsageError(f"the output is a .twb or .twbx file, got {out.suffix or 'no extension'}")
-    if out.exists() and source.exists() and (out.resolve() == source.resolve() or out.samefile(source)):
+    if out.exists() and source.exists() and _output.is_same_file(out, source):
         raise OutputRefusedError(f"refusing to overwrite the input workbook: {out}")
     twbx = bool(workbook.twbx_path) or fake_data
     if (out.suffix.lower() == ".twbx") != twbx:

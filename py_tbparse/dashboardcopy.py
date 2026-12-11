@@ -31,6 +31,7 @@ from urllib.parse import quote
 
 from lxml import etree
 
+from . import _output
 from .errors import OutputRefusedError, UsageError
 from .dashboards import _SHEET_ZONE_TYPES, _dashboard_xpath, dashboard_targets, integrity_check, zone_kind
 from .library import CLASH_POLICIES, _PARAMETERS
@@ -424,15 +425,14 @@ def copy_dashboards(source, target, dashboards: Iterable[str], output_path: Opti
         raise SheetCopyUsageError(f"output must end in {tpath.suffix}, got {out.suffix or 'no extension'}")
     sp = _parser(source)
     for p in (tpath, Path(sp.twbx_path or sp.path)):
-        if out.exists() and p.exists() and (out.resolve() == p.resolve() or out.samefile(p)):
+        if out.exists() and p.exists() and _output.is_same_file(out, p):
             raise OutputRefusedError(f"refusing to overwrite an input: {out}")
     if out.exists() and not overwrite:
         raise OutputRefusedError(f"refusing to overwrite existing file: {out}")
     data, report = build_dashboard_copy(sp, tp, dashboards, on_clash, strict)
     if report["copied"] == 0:
         raise SheetCopyRefused("no dashboard could be copied; nothing written")
-    with open(out, "wb" if overwrite else "xb") as fh:
-        fh.write(data)
+    _output.write_new(out, data, overwrite)
     return str(out), report
 
 

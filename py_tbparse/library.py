@@ -26,6 +26,7 @@ from typing import Iterable, Optional, Union
 import pandas as pd
 from lxml import etree
 
+from . import _output
 from .errors import OutputRefusedError, RefusedError, UsageError
 from ._clean import is_missing
 from ._xml import PathLike, PyTbparseError, parse_bytes
@@ -495,11 +496,8 @@ def save_library(library: dict, path: Union[str, os.PathLike], overwrite: bool =
     """Write a library as `*.library.json` (UTF-8, indent 2, keys sorted). An existing file is only replaced
     with `overwrite=True`."""
     text = json.dumps(library, indent=2, ensure_ascii=False, sort_keys=True) + "\n"
-    try:
-        with open(path, "w" if overwrite else "x", encoding="utf-8", newline="\n") as fh:
-            fh.write(text)
-    except FileExistsError:
-        raise OutputRefusedError(f"{path} already exists; move or delete it first (or pass --overwrite)") from None
+    _output.write_new(path, text.encode("utf-8"), overwrite,
+                      exists_message=f"{path} already exists; move or delete it first (or pass --overwrite)")
     return str(path)
 
 
@@ -971,9 +969,8 @@ def import_library(
     out = Path(output_path) if output_path else source.with_name(f"{source.stem}_library{source.suffix}")
     if out.suffix.lower() != source.suffix.lower():
         raise LibraryUsageError(f"output must end in {source.suffix}, got {out.suffix or 'no extension'}")
-    if out.exists() and (out.resolve() == source.resolve() or (source.exists() and out.samefile(source)) or not overwrite):
+    if out.exists() and (_output.is_same_file(out, source) or not overwrite):
         raise OutputRefusedError(f"refusing to overwrite existing file: {out}")
     data = build_imported_workbook(parser, library, datasource, mapping, on_clash, report)
-    with open(out, "wb" if overwrite else "xb") as fh:    # "xb" refuses a file created since the check
-        fh.write(data)
+    _output.write_new(out, data, overwrite)    # refuses a file created since the check
     return str(out)
