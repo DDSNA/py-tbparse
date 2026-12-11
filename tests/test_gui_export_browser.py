@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import io
 import json
+import os
 import sys
 import zipfile
 from pathlib import Path
@@ -186,3 +187,40 @@ def test_a_second_workbook_forgets_the_confirm_tick(page):
     assert page.locator("#exportConfirm").is_checked() is False
     assert page.locator("#exportGo").is_disabled()
     assert page.inner_text("#exportFor").endswith("filtering.twb")
+
+
+@pytest.mark.parametrize("scheme", ["light", "dark"])
+@pytest.mark.parametrize("width,height", [(1366, 768), (375, 700)])
+def test_overview_hint_links_to_the_export_page(browser, gui_server, width, height, scheme):
+    """Issue #252 follow-up: a calm 'Export everything as a zip' link on the first view after a workbook opens."""
+    pg = new_page(browser, gui_server, viewport={"width": width, "height": height}, color_scheme=scheme)
+    try:
+        _load(pg, FIXTURE)
+        pg.wait_for_selector("#exportHint", timeout=10_000)
+        wait_settled(pg)
+        link = pg.locator("#exportHint")
+        assert link.inner_text() == "Export everything as a zip" and link.get_attribute("href") == "#export"
+        box = link.bounding_box()
+        assert box and box["x"] >= 0 and box["x"] + box["width"] <= width and box["y"] + box["height"] <= height, box
+        assert pg.evaluate("() => document.documentElement.scrollWidth <= window.innerWidth")
+        # no layout shift: the cards below the hint do not move once it is there
+        y1 = pg.evaluate("() => document.querySelector('.export-hint').getBoundingClientRect().bottom")
+        wait_settled(pg)
+        assert pg.evaluate("() => document.querySelector('.export-hint').getBoundingClientRect().bottom") == y1
+        # keyboard: reachable with Tab and activated with Enter
+        link.focus()
+        assert pg.evaluate("() => document.activeElement.id") == "exportHint"
+        pg.keyboard.press("Enter")
+        pg.wait_for_selector("#exportPage", timeout=10_000)
+        assert pg.inner_text("#viewTitle") == "Export"
+        assert pg.evaluate("() => document.querySelector('.nav-item[aria-current=page]').dataset.table") == "export"
+        shots = os.environ.get("EXPORT_HINT_SHOTS")
+        if shots:
+            pg.goto(pg.url.split("#")[0])
+            _load(pg, FIXTURE)
+            pg.wait_for_selector("#exportHint", timeout=10_000)
+            wait_settled(pg)
+            pg.screenshot(path=f"{shots}/export-hint-{width}-{scheme}.png")
+        assert pg.js_errors == []
+    finally:
+        pg.ctx.close()
