@@ -85,7 +85,7 @@ Owner decisions: option A cards shipped (#197); the preview panel replaces the r
 | C2 | WP1 `GET /dashboard-layout` | built, released in 0.5.7 (#211) | (plan) | |
 | C3 | WP2 panel, drawing, list (also the row integration and two additive endpoint fields) | built, released in 0.5.7 (#215) | (plan) | |
 | C4 | WP3 Dashboards table integration: sort/filter survival, debounced requests, Escape, reload | built, unreleased (#226) | `docs/specs/layout-wp3-table-integration.md` | C3 built (done) |
-| C5 | WP4 phone layout, themes, docs | planned | `layout-wp4-phone-themes-docs.md` | C4 |
+| C5 | WP4 phone layout, themes, docs | in progress (agent started 2026-12-11, no PR yet) | `layout-wp4-phone-themes-docs.md` | C4 |
 | C6 | WP5 open the panel from a card | dropped (owner 2026-10-18) | | |
 | C7 | screen-reader pass and a comparison with Tableau Desktop | blocked | plan, "What is unverified" | the owner (no screen reader or Tableau here) |
 
@@ -125,6 +125,7 @@ Every planned writer change (B3 to B6) adds rows to the check list; none of them
 | Full OS and Python version checks back, for major releases only: the 20 combinations (ubuntu, ubuntu-arm, macOS and windows at 3.9 to 3.13) that #242 trimmed to 7 on pushes to `main`, run again before a major release (0.6.0 counts as major, owner 2026-11-20) and not on ordinary pushes | built (#253, #257; owner 2026-12-11): macOS is out of the development CI and runs only on a release commit (a push whose diff changes the `version =` line of `pyproject.toml`) and on a manual "Run workflow". The push matrix on `main` is 5 jobs (ubuntu 3.9 and 3.13, windows 3.9 and 3.13, ubuntu-arm 3.12), 7 on a release commit (adds macOS 3.9 and 3.13). `release.yml` still only needs one green push run of `ci.yml` on the release commit. 0.5.9 shipped without macOS (owner's one-off waiver). | [ci-workflows.md](ci-workflows.md), #242 |
 | Agent and MCP friendliness: `--format json` on every command, a JSON error object, schemas, `commands --json`, `llms.txt`, then an optional `py-tbparse[mcp]` read-only stdio server | parked, no commitment (owner 2026-12-10); nine open questions in the research report | research report of 2026-12-10 (agents' notes folder, not in the repo) |
 | Architecture review 2026-12-10: findings P0 to P7 with a plan | only P0 (this roadmap clean-up) and P1 (A8, pre-commit by precedence) are scheduled; the rest is not. The owner said it is a one-time review, not a standing process. | review report of 2026-12-10 (agents' notes folder, not in the repo) |
+| 0.6.0 pre-release bugs and shortcomings: parent issue #276 with eight sub-issues (#268 relationship mapping unverified in Tableau, #269 flaky GUI test, #270 `_xml.py` temp names, #271 export zip held in the browser, #272 stale docs and version strings, #273 #263 leftovers, #274 macOS only on releases, #275 skipped second `ci-ok`) | open, none blocks 0.6.0 unless the owner says so | #276 |
 | Screenshots refresh: retake the README and docs screenshots with `scripts/gui_screenshots.py` before the 0.6.0 release PR (check that the header shows the release version, README line 30 still says 0.5.4) | planned for 0.6.0 (owner 2026-11-20 and 2026-12-11); to do by the coordinator after the last 0.6.0 merge | `scripts/gui_screenshots.py`, [README](../README.md) |
 
 ### Export of a workbook: decisions (owner interview 2026-12-10, final)
