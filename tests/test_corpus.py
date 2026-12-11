@@ -290,3 +290,74 @@ def test_style_palettes_on_every_workbook(tmp_path):
             continue
         data = build_with_palettes(str(path), merged, on_clash="skip")
         assert new_schema_errors(str(path), data) == [] or path.name in KNOWN_STYLE_ISSUES, path.name
+
+
+# Workbooks whose formatting handling is a known issue, with the reason. Empty: none were found.
+KNOWN_FORMAT_ISSUES: dict[str, str] = {}
+
+FORMAT_SCOPES_TESTED = ("workbook", "dashboards", "sheets")
+
+
+def test_style_formats_on_every_workbook(tmp_path):
+    """extract_style never raises; a self-apply with the default policy changes nothing; with force the workbook
+    scope is still a no-op; the extracted style of every workbook with formatting applies onto one fixed target
+    without adding a schema error."""
+    from lxml import etree
+    from py_tbparse import build_styled, extract_style, plan_style
+    from schema_check import new_schema_errors
+
+    target = str(Path(__file__).parent / "fixtures" / "style" / "format-bare.twb")
+    S = FORMAT_SCOPES_TESTED
+    with_formats = 0
+    filled_up = 0
+    failures = []
+    for path in FILES:
+        if path.name in KNOWN_FORMAT_ISSUES:
+            continue
+        parser = TwbParser(str(path))
+        try:
+            extracted = extract_style(parser, scopes=S, palettes=False)
+        except Exception as e:   # noqa: BLE001 - the point is that nothing may raise
+            pytest.fail(f"{path.name}: extract_style raised {e!r}")
+        before = etree.tostring(parser.xml_doc.getroot())
+        plan = plan_style(parser, extracted, scopes=S)
+        quiet = {"same", "skip", "no-target"}
+        # The extracted style is a modal summary: a zone or sheet that lacks the most frequent value gets it
+        # (`add`). So the default self-apply is a no-op only where nothing is missing; the workbook scope never adds.
+        odd = set(plan["action"]) - quiet - {"add"}
+        adds = set(plan[plan["action"] == "add"]["scope"])
+        if odd or adds - {"dashboards", "sheets"}:
+            failures.append(f"{path.name}: self-apply plans {sorted(odd)} {sorted(adds)}")
+            continue
+        got = build_styled(parser, extracted, scopes=S)
+        if not adds:
+            if etree.tostring(etree.fromstring(got)) != before:
+                failures.append(f"{path.name}: self-apply changed the tree")
+                continue
+        else:
+            filled_up += 1
+            second = tmp_path / "second.twb"
+            second.write_bytes(got)
+            again = plan_style(TwbParser(str(second)), extracted, scopes=S)    # the fill-in is complete: a second pass is quiet
+            if not set(again["action"]) <= quiet:
+                failures.append(f"{path.name}: second self-apply plans {sorted(set(again['action']))}")
+                continue
+        got = build_styled(parser, extracted, scopes=("workbook",), force=True)
+        if etree.tostring(etree.fromstring(got)) != before:
+            failures.append(f"{path.name}: forced workbook self-apply changed the tree")
+            continue
+        has = any(extracted.get(k) for k in ("fonts", "workbook_rules", "dashboard", "sheet_defaults"))
+        if not has:
+            continue
+        with_formats += 1
+        try:
+            data = build_styled(target, extracted, scopes=S)
+            errors = new_schema_errors(target, data)
+        except Exception as e:   # noqa: BLE001
+            failures.append(f"{path.name}: raised {e!r}")
+            continue
+        if errors:
+            failures.append(f"{path.name}: {errors[:3]}")
+    assert not failures, "\n".join(failures)
+    assert with_formats > 0
+    print(f"workbooks with formatting: {with_formats}; self-apply filled in missing zones or sheets: {filled_up}")
