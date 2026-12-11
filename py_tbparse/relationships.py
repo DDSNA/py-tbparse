@@ -24,7 +24,33 @@ _RELATION_COLUMNS = ["name", "table", "connection", "type", "join", "custom_sql"
 _RELATIONSHIP_COLUMNS = [
     "relationship_type", "left_table", "right_table", "left_field",
     "operator", "right_field", "left_is_calc", "right_is_calc",
+    "cardinality", "left_cardinality", "right_cardinality",
+    "left_referential_integrity", "right_referential_integrity",
 ]
+
+# Tableau stores the relationship's performance options on the two end points:
+#   unique-key="true"       this side is the "one" side (the key is unique); "false" is the "many" side
+#   guaranteed-value="true" every row on this side has a match on the other (referential integrity assumed)
+# Absent attribute = not recorded (empty). Unknown values are passed through as text.
+_UNIQUE_KEY_WORDS = {"true": "one", "false": "many"}
+
+
+def _endpoint_cardinality(ep) -> str:
+    raw = ep.get("unique-key") if ep is not None else None
+    if raw is None:
+        return ""
+    return _UNIQUE_KEY_WORDS.get(raw.strip().lower(), raw)
+
+
+def _endpoint_integrity(ep) -> str:
+    raw = ep.get("guaranteed-value") if ep is not None else None
+    return "" if raw is None else raw
+
+
+def _cardinality_text(left: str, right: str) -> str:
+    if not left and not right:
+        return ""
+    return f"{left or 'unknown'}-to-{right or 'unknown'}"
 
 
 def _member_names(node) -> list[str]:
@@ -223,6 +249,11 @@ def extract_relationships(xml_doc) -> pd.DataFrame:
                 "right_field": right_field,
                 "left_is_calc": _is_calc(left_field),
                 "right_is_calc": _is_calc(right_field),
+                "cardinality": _cardinality_text(_endpoint_cardinality(first_ep), _endpoint_cardinality(second_ep)),
+                "left_cardinality": _endpoint_cardinality(first_ep),
+                "right_cardinality": _endpoint_cardinality(second_ep),
+                "left_referential_integrity": _endpoint_integrity(first_ep),
+                "right_referential_integrity": _endpoint_integrity(second_ep),
             }
         )
 
