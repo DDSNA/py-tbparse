@@ -2,7 +2,7 @@
 
 Part of [py-tbparse](https://github.com/DDSNA/py-tbparse). This is the one page that says what is built, what is being built, what comes next and in which order. The other plan pages keep the designs; this page points at them and does not repeat them.
 
-Written 2026-10-22, refreshed 2026-12-10 against `main` at `42a3270` (version 0.5.8 is the last release, tag `v0.5.8` at `fd3d376`, cut from the `v0.5.7` tag and not on `main`; PyPI 0.5.8 and the GitHub release checked, GHCR not checked directly (the release workflow succeeded)). Facts come from the plan pages listed below, `AGENTS.md`, the README, the GitHub project [#6](https://github.com/users/DDSNA/projects/6), the open issues and the merged pull requests. Where a line says "verified" it was checked by reading the code on `main` or running a command; everything else is read from the docs and may be out of date. **Nothing py-tbparse writes has been checked in Tableau Desktop** except one template path ([verify-in-tableau.md](verify-in-tableau.md)); the check list in [tableau-check.md](tableau-check.md) is still "not run".
+Written 2026-10-22, refreshed 2026-12-11 against `main` at `40ea9f8` (version 0.5.9 is the last release, tag `v0.5.9` at `6b59de3`, cut from the `v0.5.8` tag and not on `main`; PyPI 0.5.9, the GHCR tag and the GitHub release checked on 2026-12-11). Facts come from the plan pages listed below, `AGENTS.md`, the README, the GitHub project [#6](https://github.com/users/DDSNA/projects/6), the open issues and the merged pull requests. Where a line says "verified" it was checked by reading the code on `main` or running a command; everything else is read from the docs and may be out of date. **Nothing py-tbparse writes has been checked in Tableau Desktop** except one template path ([verify-in-tableau.md](verify-in-tableau.md)); the check list in [tableau-check.md](tableau-check.md) is still "not run".
 
 How to keep this page true: when a pull request merges or the owner decides something, change the row here in the same PR. For the live state use `git log`, `gh pr list` and `gh issue list`; if they disagree with this page, they win. How the work moves from spec to release: [dev-loop.md](dev-loop.md).
 
@@ -26,8 +26,11 @@ How to keep this page true: when a pull request merges or the owner decides some
 | 0.5.7 (2026-11-20, tag at `7f19164`) | Dashboards cards view (#84 option A, #197); layout preview panel (#215) with `GET /dashboard-layout` (#211) and the layout census (#209); `style apply` for fonts and workbook rules (#213), style file v2 and `style extract` (#210); a flagged style block is skipped unless `--force` (#221); clean `error:` line for an unreadable workbook, and `py-tbparse-gui` refuses a non-loopback `--host` in local mode (#219); CI: macOS in the PR matrix, doc tests on docs-only PRs, `release.yml` needs green CI (#218); Tableau check list and pack (#201, refs #82); writer measurement (#208, #214); plan pages and specs | #197 to #222 |
 | 0.5.8 (2026-12-10, tag at `fd3d376`, cut from the `v0.5.7` tag) | only the field-usage fix from issue #240: `field-usage` names the source `table` of each physical field, and the new `field-usage-summary` table counts fields, used fields and what removing a table would affect, in the library, CLI and GUI (nothing opened in Tableau). The `field-usage` CSV and JSON now begin with the `table` column, so readers that go by position must adapt. Backport of #241 (#244), then the release PR (#246); published to PyPI (0.5.8), GHCR (0.5.8) and as GitHub release v0.5.8. None of the 0.6.0 work below is in it | #244, #246 |
 | after 0.5.7, on `main` and not in 0.5.8 (0.6.0 work) | CI: `docker/login-action` bump (#224); library API `on_clash` default flipped to `fail` (#225, A11; #128 closes when 0.6.0 ships); layout panel follows the arrow keys with one request, keeps its dashboard through sort and filter, Escape closes it (#226, C4), plus a key-follow race and drawer fix (#230); `errors.py` (#227, A1); `OutputRefusedError` (#229, A2); error categories for library errors (#232, A3); `-o` never overwrites (#233, A12); central exit handling (#234, A4); exit codes of the check commands (#236, A5), the writer commands (#237, A6) and the copy, library, style and template writers (#238, A7); one status table and error answer in the GUI server (#235, A9); field usage `table` column and summary (#241, same change as 0.5.8); CI cancels superseded PR runs and the push matrix on `main` is 7 jobs instead of 20 (#242); `AGENTS.md` quick rules for agents (#243); roadmap refresh (#228); development loop page (#231) | #224 to #243 |
+| after 0.5.8, merged 2026-12-10 to 2026-12-11 (0.6.0 work) | pre-commit by precedence and the finished exit-code migration (#247, A8); API stability statement (#248); the safe output writer `_output.py` (#251) adopted by the remaining writers (#255); workbook export service (#249) and GUI Export page (#256, in 0.5.9 too) with a link on the Overview page (#264); GUI route table (#250); test that the exit-code docs match `ExitCode` (#254); CI runs macOS only for release commits and manual runs (#253, #257); an unknown dashboard in `diff` exits 4 and library `export` and `scaffold` refuse their own input (#259); a closed pipe keeps the command's real exit code (#261, #265, also `2>&1 \| head`); export lock held only for the build (#262); Relationships table gets cardinality and referential integrity (#266); docs corrections (#260) | #245 to #266 |
 
-The owner decides when the work after 0.5.8 ships. Merged is not released (`AGENTS.md`, "Release rules").
+| 0.5.9 (2026-12-11, tag at `6b59de3`, cut from the `v0.5.8` tag) | backport of the whole-workbook export: the export service (#249) and the GUI Export page (#256), as a hotfix release the owner asked for. Release CI ran without macOS (owner waived it for this release only; 20 of 20 jobs green). Known limitation: a second export started right after a finished download can get a spurious 409 (fixed on `main` by #262, not backported) | #258 |
+
+The owner decides when the work after 0.5.9 ships. Merged is not released (`AGENTS.md`, "Release rules").
 
 ## The work, in order
 
@@ -46,13 +49,13 @@ Owner decisions (2026-10-16, with the plan's choices confirmed 2026-11-20, see "
 | A5 | checks: `validate`, `audit`, `template check`/`drift`, `diff-xml`, `style check` | built, unreleased (#236) | WP5 | `exit-wp5-check-commands.md` | A4 |
 | A6 | writers: `sanitize`, `prune`, `slice`, `rename`, `scaffold`, `docs` | built, unreleased (#237) | WP6 | `exit-wp6-writer-commands.md` | A4 |
 | A7 | partial results and clashes: `sheet copy`, `dashboard copy`, `library`, `style`, `template` writers, `apply-folder` | built, unreleased (#238) | WP7 | `exit-wp7-partial-and-refused.md` | A4 (built; dry-run codes answered: 0 if clean, 1 if changes found) |
-| A8 | pre-commit wrapper by precedence, all docs, grep guard | planned for 0.6.0; P1 (open work from the architecture review, in progress) covers it | WP8 | `exit-wp8-precommit-and-docs.md` | A5, A6, A7 (all built). Owner 2026-12-10: approved, mixed 4 and 5 now gives 4, to be stated in the 0.6.0 notes. NOTE from the A4 review: `precommit.py` combines codes with `max()`, which contradicts `errors.PRECEDENCE` (3, 2, 4, 5, 6, 7, 1, 0); A8 must replace it (`first_by_precedence`). |
+| A8 | pre-commit wrapper by precedence, all docs, grep guard | built, unreleased (#247) | WP8 | `exit-wp8-precommit-and-docs.md` | A5, A6, A7 (all built). Owner 2026-12-10: approved, mixed 4 and 5 now gives 4, to be stated in the 0.6.0 notes. `precommit.py` now uses precedence instead of `max()`. |
 | A9 | `webgui.py` `ValueError` sites, one status table (`http_status_for`), one error answer with server paths scrubbed in `_send_json`; a refusal is now 409 and an integrity error 422 instead of 400 | built, unreleased (#235) | WP9 | `exit-wp9-webgui-errors.md` | A3 |
 | A10 | release notes and the 0.6.0 version bump | planned for 0.6.0 (owner-run) | WP10 | `exit-wp10-release-checklist.md` | everything planned for 0.6.0 |
 | A11 | library API `on_clash` default `rename` to `fail` | built, unreleased (#225); #128 closes when 0.6.0 ships | [plan-0.6.0-clash-default.md](plan-0.6.0-clash-default.md) | `clash-flip-library-default.md` | nothing |
 | A12 | `-o` never overwrites: shared `_write` refuses an existing file or the input (`OutputRefusedError`), clean error for an unwritable path; breaking, owner 2026-11-27 | built, unreleased (#233) | none | none | nothing |
 
-A4 to A7 and A9 are built, so only A8 (and the owner-run A10) stand between `main` and 0.6.0. Until A8 `main` has a mixed scheme (the pre-commit hook still takes the largest code); there must be no release in that window (the plan says the header of the `cli.md` table states it).
+A1 to A9, A11 and A12 are built, so only the owner-run A10 (release notes, version bump, publish) stands between `main` and 0.6.0. The mixed-scheme window is over: the pre-commit hook follows the precedence.
 
 ### Track B: WP7 slice 2, fonts and formatting (roadmap card "style templates slice 2")
 
@@ -118,21 +121,22 @@ Every planned writer change (B3 to B6) adds rows to the check list; none of them
 | WP4b part 2: Oracle, Spark, Mongo, published data sources | blocked: no samples; refused without `--experimental` | [template-next-plan.md](template-next-plan.md) 4.4 |
 | WP13 localisation, WP15 compatibility report, rest of WP16 scaffolds, WP17d/f unions | not started; no card, no owner decision to start | [template-roadmap-plan.md](template-roadmap-plan.md) 4b |
 | Token scope: sheet and dashboard names, parameter captions, default filter values | parked, "not now" (owner 2026-11-20) | [next-steps.md](next-steps.md) section 4 |
-| Complete export of a loaded workbook as one zip (decisions below) | planned for 0.6.0 (owner interview 2026-12-10, decisions final); not started, spec next. Today the pieces exist separately: `docs`/`dictionary`, `audit --format`, one table at a time with `--format csv\|json`. | [cli.md](cli.md) |
-| Full OS and Python version checks back, for major releases only: the 20 combinations (ubuntu, ubuntu-arm, macOS and windows at 3.9 to 3.13) that #242 trimmed to 7 on pushes to `main`, run again before a major release (0.6.0 counts as major, owner 2026-11-20) and not on ordinary pushes | planned (owner 2026-12-10); the mechanism is not decided: for example a manual `workflow_dispatch` full run on the release commit that the release checklist requires, or `release.yml` asking for it when the version's minor changes. Today `release.yml` only needs one green push run of `ci.yml` on the release commit. | [ci-workflows.md](ci-workflows.md), #242 |
+| Complete export of a loaded workbook as one zip (decisions below) | GUI built (#249, #256, #264), released in 0.5.9, unreleased in 0.6.0 (owner interview 2026-12-10, decisions final). The command line is not in 0.6.0 (owner: GUI only). Nothing opened in Tableau or Excel. Pieces still exist separately: `docs`/`dictionary`, `audit --format`, one table at a time with `--format csv\|json`. | [cli.md](cli.md) |
+| Full OS and Python version checks back, for major releases only: the 20 combinations (ubuntu, ubuntu-arm, macOS and windows at 3.9 to 3.13) that #242 trimmed to 7 on pushes to `main`, run again before a major release (0.6.0 counts as major, owner 2026-11-20) and not on ordinary pushes | built (#253, #257; owner 2026-12-11): macOS is out of the development CI and runs only on a release commit (a push whose diff changes the `version =` line of `pyproject.toml`) and on a manual "Run workflow". The push matrix on `main` is 5 jobs (ubuntu 3.9 and 3.13, windows 3.9 and 3.13, ubuntu-arm 3.12), 7 on a release commit (adds macOS 3.9 and 3.13). `release.yml` still only needs one green push run of `ci.yml` on the release commit. 0.5.9 shipped without macOS (owner's one-off waiver). | [ci-workflows.md](ci-workflows.md), #242 |
 | Agent and MCP friendliness: `--format json` on every command, a JSON error object, schemas, `commands --json`, `llms.txt`, then an optional `py-tbparse[mcp]` read-only stdio server | parked, no commitment (owner 2026-12-10); nine open questions in the research report | research report of 2026-12-10 (agents' notes folder, not in the repo) |
 | Architecture review 2026-12-10: findings P0 to P7 with a plan | only P0 (this roadmap clean-up) and P1 (A8, pre-commit by precedence) are scheduled; the rest is not. The owner said it is a one-time review, not a standing process. | review report of 2026-12-10 (agents' notes folder, not in the repo) |
+| Screenshots refresh: retake the README and docs screenshots with `scripts/gui_screenshots.py` before the 0.6.0 release PR (check that the header shows the release version, README line 30 still says 0.5.4) | planned for 0.6.0 (owner 2026-11-20 and 2026-12-11); to do by the coordinator after the last 0.6.0 merge | `scripts/gui_screenshots.py`, [README](../README.md) |
 
 ### Export of a workbook: decisions (owner interview 2026-12-10, final)
 
-- One zip per workbook, nothing else (no import, no round trip). Planned for 0.6.0.
+- One zip per workbook, nothing else (no import, no round trip). GUI built, released in 0.5.9.
 - Layout: `manifest.json`, `README.md`, `dictionary.md`, `tables/<name>.csv` and `.json`, `audit/findings.csv` and `.json`.
 - Tables: all data tables, with parameters and inferred relationships on; CSV with UTF-8 BOM, comma and CRLF; JSON as a list of row objects; no row cap, streamed; empty tables are still written.
 - Audit findings: all rules, GUI skips ignored.
 - `manifest.json`: tool and format version, source file name, size, SHA-256 and `twb` or `twbx`, per file the row count, columns and SHA-256, a notice that the zip holds formulas, SQL and connection details unmasked, and the audit rules that ran. `README.md` says the same in words.
 - Deterministic zip: fixed member order and timestamps; the only time is `generated_at` in the manifest. For a `.twbx` only the workbook XML is read; the other members are listed in the manifest.
 - GUI first: sidebar entry "Export" with an explanation page, a confirm checkbox before Download, an optional "Sanitize first" checkbox (off by default, with its caveats), a rough size estimate labelled "about", a "Building..." state; download name `<workbook-name>-export-<date>.zip`.
-- CLI later: default `<workbook>_export.zip` beside the workbook; an existing file is refused (exit 5). The library function stays internal until the CLI ships.
+- CLI later: default `<workbook>_export.zip` beside the workbook; an existing file is refused (exit 5). The library function stays internal until the CLI ships. Owner 2026-12-11: not in 0.6.0, GUI only. The Overview page has a hint linking to the Export page (#264); the top-bar button stays as it was.
 
 ## Old work-package numbers, board cards and issues
 
@@ -200,9 +204,22 @@ Answers of 2026-12-10:
 - **Export of a workbook:** decisions are in "Export of a workbook: decisions" above.
 - **Architecture review:** a one-time review, not a standing process; only P0 and P1 are scheduled.
 
+Answers of 2026-12-11:
+
+- **macOS:** the 0.6.0 release commit runs macOS in CI; development CI does not (0.6.0 drops macOS for everything except dedicated releases). 0.5.9 skipped macOS, once.
+- **Overwriting the input** (#259): 0.6.0 only, no 0.5.x backport. **Export lock race** (#262): 0.6.0 only, no 0.5.10; the 0.5.9 notes may state the limitation.
+- **Relationships table:** cardinality and referential integrity go into 0.6.0 (#263, built in #266). The one/many and integrity mapping is inferred from the `unique-key` and `guaranteed-value` attributes in sample workbooks and is not checked in Tableau.
+- **Sample for that work:** the owner's investigation workbook inside `tests/corpus`, read locally only, never committed.
+- **Export discoverability:** a hint on the workbook-loaded screen, top-bar button unchanged (#264).
+- **Issues at release:** close #127, #128 and #186 with a note when 0.6.0 ships; leave #84 and #79 open.
+- **Worktrees:** keep `agents-hard-rules` and `corpus-check` (unpushed work lives only there).
+- **Closed pipe** with `2>&1 | head`: fix in 0.6.0 (#265).
+- **WP7 slice 2 Q2 and Q4:** parked.
+- **Roadmap:** add the screenshots refresh (done: row under "Other open items").
+
 ## Owner questions still open
 
-Decided questions are not repeated here.
+Decided questions are not repeated here. Q2 and Q4 below are parked by the owner (2026-12-11) and only matter once the Tableau gate lifts.
 
 1. WP7 slice 2 Q2: does any existing format count as explicit (Tableau's boilerplate `margin 4` included), so a default restyle skips it? PR #213 builds it that way for workbook rules; 2c is where it matters most. Only matters once the Tableau gate lifts.
 2. WP7 slice 2 Q4: copy title run formatting (fonts in `<run>`) without the text? Plan default: no in this slice. Same.
