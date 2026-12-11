@@ -21,10 +21,10 @@ jobs:
     runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
-      # A PR gets the ends of the range on Linux and Windows plus one macOS run (3.12, the middle of the range);
-      # main gets all 20 combinations. macOS is in the PR set because a main that was red only on macOS let three
-      # PRs merge onto it. The other macOS versions and ubuntu-arm stay main-only.
-      matrix: ${{ fromJSON(github.event_name == 'pull_request' && '{"include":[{"os":"ubuntu-24.04","python-version":"3.9"},{"os":"ubuntu-24.04","python-version":"3.13"},{"os":"windows-latest","python-version":"3.13"},{"os":"macos-latest","python-version":"3.12"}]}' || '{"os":["ubuntu-24.04","macos-latest","windows-latest","ubuntu-24.04-arm"],"python-version":["3.9","3.10","3.11","3.12","3.13"]}') }}
+      # 0.5.9 hotfix line: macOS is deliberately excluded (owner decision 2026-12-11); the release notes say
+      # "not tested on macOS". A PR gets the ends of the range on Linux and Windows (3 combinations); a push to
+      # main or hotfix/** gets all 15 (Linux, Windows and Linux arm, Python 3.9 to 3.13).
+      matrix: ${{ fromJSON(github.event_name == 'pull_request' && '{"include":[{"os":"ubuntu-24.04","python-version":"3.9"},{"os":"ubuntu-24.04","python-version":"3.13"},{"os":"windows-latest","python-version":"3.13"}]}' || '{"os":["ubuntu-24.04","windows-latest","ubuntu-24.04-arm"],"python-version":["3.9","3.10","3.11","3.12","3.13"]}') }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
 
