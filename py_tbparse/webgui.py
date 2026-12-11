@@ -2657,7 +2657,7 @@ class Handler(BaseHTTPRequestHandler):
 # route, and a browser that says the request is cross-site (Sec-Fetch-Site), or sends a foreign Origin, is refused (no header at all, as from curl, is allowed); the zip is read by the
 # page that asked, never by another site. A POST route would need the shared body guards of the older POST chain
 # (Content-Type, Content-Length, MAX_JSON_BYTES, the server-mode path refusal) and would gain nothing.
-# One export runs at a time: a second request gets 409 at once. The zip is built into a real temporary file (not
+# One export BUILDS at a time: a second request during a build gets 409 at once. The zip is built into a real temporary file (not
 # a SpooledTemporaryFile, which zipfile does not take reliably on 3.9), streamed to the client in chunks and
 # deleted when the answer is over, so memory does not grow with the workbook. Nothing is stored.
 
@@ -2737,16 +2737,26 @@ def _export_zip(handler, qs: dict) -> None:
         handler._send(409, json.dumps({"error": "Another export is running. Try again in a moment."}),
                       "application/json; charset=utf-8", {"Retry-After": "5"})
         return
+    # The lock guards the BUILD only (the part that uses memory and CPU: "one export builds at a time"). It is
+    # let go the moment the temp file is complete, before the first byte is sent: the client has the whole zip only
+    # after the handler is done sending, so a lock held through the stream would still be held when a quick second
+    # click arrives, and that click would get a spurious 409. The cost is that a slow client keeps its finished
+    # temp file (disk, not memory) while it downloads; that is one file per open download, deleted when it ends.
     fh = None
+    failure = None
     try:
         from .export import default_zip_name
 
         filename = default_zip_name(_export_name(parser))
-        try:
-            fh = build_export_file(parser, _export_flag(qs, "sanitize"))
-        except Exception as e:
-            handler._fail(e, "could not build the export", scrub=_export_scrub)
-            return
+        fh = build_export_file(parser, _export_flag(qs, "sanitize"))
+    except Exception as e:
+        failure = e
+    finally:
+        _EXPORT_LOCK.release()
+    if failure is not None:       # answered only after the release, so a quick retry never meets a stale 409
+        handler._fail(failure, "could not build the export", scrub=_export_scrub)
+        return
+    try:
         size = os.fstat(fh.fileno()).st_size
         handler._answered = True
         handler.send_response(200)
@@ -2761,9 +2771,7 @@ def _export_zip(handler, qs: dict) -> None:
                 break
             handler.wfile.write(chunk)
     finally:
-        if fh is not None:
-            fh.close()
-        _EXPORT_LOCK.release()
+        fh.close()
 
 
 _GET_ROUTES["/export.zip"] = _export_zip
