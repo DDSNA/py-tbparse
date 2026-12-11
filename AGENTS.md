@@ -150,8 +150,11 @@ catches packaging bugs (missing files, wrong entry points) that an
 editable install won't.
 
 CI (`.github/workflows/ci.yml`) does not run the full 3.9-3.13 matrix on every push and PR. A **PR** runs `test` on
-ubuntu 3.9, ubuntu 3.13, windows 3.13 and macOS 3.12; a **push to `main`, `master` or `hotfix/**`** runs 7
-combinations (ubuntu, macOS and windows at 3.9 and 3.13, plus ubuntu-arm 3.12). Both run the browser GUI tests in real Chromium
+ubuntu 3.9, ubuntu 3.13 and windows 3.13; a **push to `main`, `master` or `hotfix/**`** runs 5
+combinations (ubuntu and windows at 3.9 and 3.13, plus ubuntu-arm 3.12). **macOS runs only for a dedicated release**
+(owner 2026-12-11, from 0.6.0): a push whose diff changes the `version =` line of `pyproject.toml` (the release commit) and a
+manual "Run workflow" run add macOS 3.9 and 3.13; the `plan` job in `ci.yml` builds the matrix. `release.yml` still needs a green
+`ci.yml` push run on the release commit, so a release runs macOS before it can publish. Both run the browser GUI tests in real Chromium
 (`gui`), `js-unit`, `docker`, and build+check the distribution (`build`). `build` depends on both `test` and `gui`
 — don't drop `gui` from `build`'s `needs`, or a broken-page build can
 succeed and publish an artifact while the one job that would have caught

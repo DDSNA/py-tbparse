@@ -57,8 +57,8 @@ release may rename, move or change them, with a note in the release notes.
 ### Private
 
 Anything not in `__all__`: names starting with an underscore, and every submodule (`py_tbparse.cli`,
-`py_tbparse.webgui`, `py_tbparse.export` and so on) even when it can be imported. The planned workbook export
-service is internal until the CLI ships it, so it is not listed here and may change at any time.
+`py_tbparse.webgui`, `py_tbparse.export` and so on) even when it can be imported. The workbook export
+service behind the GUI's Export page is internal (the CLI does not offer it yet), so it is not listed here and may change at any time.
 
 ### Deprecation
 
@@ -188,7 +188,7 @@ More: [prune.md](prune.md), [slice.md](slice.md), [sanitize.md](sanitize.md). Al
 - `ExitCode`: the `IntEnum` of the exit codes (`OK` 0, `FINDING` 1, `USAGE` 2, `CRASH` 3, `BAD_INPUT` 4, `REFUSED` 5, `INTEGRITY` 6, `PARTIAL` 7).
 - `exit_code_for`: the exit code the command line gives for an exception (see `py_tbparse/errors.py` for the order).
 
-The command line turns these into exit codes from 0.6.0 (see docs/cli.md); until then exit codes are unchanged.
+The library's own error classes carry these exit codes, and the command line gives the code `exit_code_for` returns for the exception (see docs/cli.md).
 
 ## Calculation libraries
 
