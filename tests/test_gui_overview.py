@@ -27,7 +27,9 @@ def _card(page, path):
 def test_the_card_starts_with_a_plain_sentence(page, wenjie_path):
     _card(page, wenjie_path)
     assert page.inner_text("#tableWrap .lead").startswith("test_for_wenjie.twb has 0 dashboards, 1 worksheet")
-    assert page.locator("#tableWrap .lead").evaluate("e => e.nextElementSibling.className") == "cards"
+    # the sentence, then the one-line pointer to the Export page, then the cards: nothing else comes between
+    assert page.locator("#tableWrap .lead").evaluate("e => e.nextElementSibling.className") == "export-hint"
+    assert page.locator("#tableWrap .export-hint").evaluate("e => e.nextElementSibling.className") == "cards"
     assert page.js_errors == []
 
 

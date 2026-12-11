@@ -616,6 +616,15 @@ async function fillReport(wrap, cards) {
   if (state.table !== 'overview' || !cards.isConnected) return;
   const lead = el('p', 'lead', rep.summary);
   wrap.insertBefore(lead, cards);
+  // A calm pointer to the Export page (a third way in; the sidebar and the top bar have the others). Added in
+  // the same step as the sentence above, so it never moves anything that is already on screen.
+  const hint = el('p', 'export-hint', 'Need it all in one file? ');
+  const go = el('a', '', 'Export everything as a zip');
+  go.href = '#export';
+  go.id = 'exportHint';
+  go.addEventListener('click', (ev) => { ev.preventDefault(); selectTable('export'); $('main').focus(); });
+  hint.appendChild(go);
+  wrap.insertBefore(hint, cards);
 
   const heading = el('h2', 'section-title', 'Worth a look');
   heading.id = 'healthTitle';
