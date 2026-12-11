@@ -2,7 +2,9 @@
 
 Issue #84 asked for four things after #73: names of filters and parameters, image/text/web zones, per-dashboard cards, and a small layout preview. The names and zone counts shipped in #116, the cards (option A of `docs/design/84/README.md`) in #197. What is left is the **layout preview**, option B of the design note: a large drawing of one dashboard with the zone names, and a list of every zone. This page plans it and changes no code.
 
-Status: **WP0 (corpus census, #209), WP1 (`GET /dashboard-layout`, #211) and WP2 (the panel) with the row hook of WP3 (#215) are merged.** The rest of WP3 (arrow keys and filter updating the panel, sort and filter keeping the selection) is built in a PR that is not merged yet (`feat/layout-wp3`); WP4 is not started. This revision (against `main` at e1d9aea) replaces the guesses of the first plan with the census numbers in `docs/layout-census.md` and changes WP2 to WP4 so that overlapping zones are drawn and listed honestly. Nothing was run in a browser for this plan, and nothing is verified in Tableau Desktop.
+Status (2026-12-11): **WP2 to WP4 are built (the panel, the table integration, the phone layout and every colour theme, the docs); WP5 was dropped on 2026-10-18; the "Questions for the owner" section is answered (2026-10-16 and 2026-10-18, as recorded on #84).** The status below is the older one, kept for history.
+
+Status (older): **WP0 (corpus census, #209), WP1 (`GET /dashboard-layout`, #211) and WP2 (the panel) with the row hook of WP3 (#215) are merged.** The rest of WP3 (arrow keys and filter updating the panel, sort and filter keeping the selection) is built in a PR that is not merged yet (`feat/layout-wp3`); WP4 is not started. This revision (against `main` at e1d9aea) replaces the guesses of the first plan with the census numbers in `docs/layout-census.md` and changes WP2 to WP4 so that overlapping zones are drawn and listed honestly. Nothing was run in a browser for this plan, and nothing is verified in Tableau Desktop.
 
 ## Owner decisions already made
 
@@ -294,7 +296,7 @@ A button on the card sketch opens the panel for that dashboard in the Dashboards
 
 ## Questions for the owner
 
-Answered: the row drawer (option 1, panel replaces it on the Dashboards table) and the cap (200, "N largest of M"). Still open:
+Answered by the owner on 2026-10-16 and 2026-10-18 (as recorded on #84); WP5 (question 2) was dropped. The questions are kept as asked:
 
 1. When a row is picked, should focus stay on the row or move to the panel? The plan keeps it on the row so arrow keys keep working.
 2. Do you want the second entry point from a card (WP5)?

@@ -12,10 +12,11 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).parent))
 import layout_fixtures as lf  # noqa: E402
-from test_gui_a11y import failures, settle  # noqa: E402,F401
+from test_gui_a11y import contrast, failures, settle  # noqa: E402,F401
 from test_gui_browser import _load, _open, new_page  # noqa: E402,F401
 
 WIDE = {"width": 1360, "height": 900}
+PHONE = {"width": 375, "height": 800}
 
 
 @pytest.fixture(scope="module")
@@ -983,3 +984,214 @@ def test_a_filter_that_hides_the_row_also_closes_its_all_columns_drawer(wide):
     wide.wait_for_selector("#drawer", state="hidden", timeout=5_000)     # not left open on a row that is gone
     assert wide.locator("#tableWrap tr[aria-current=true]").count() == 0
     assert wide.js_errors == []
+
+
+# ---- a phone, and every colour theme (#84, WP4) -----------------------------------------------------------------------
+
+def _open_workbook(pg, text, tmp_path, name="layout"):
+    path = tmp_path / (name + ".twb")
+    path.write_text(text, encoding="utf-8")
+    _load(pg, str(path))
+    if pg.viewport_size["width"] < 760:                        # the sidebar is hidden on a phone: the table picker is there
+        pg.select_option("#tableSel", "dashboards")
+    else:
+        _open(pg, "dashboards")
+    pg.wait_for_selector("#tableWrap tbody tr[data-pos]", timeout=10_000)
+
+
+def _phone_page(browser, gui_server, tmp_path, text, **ctx):
+    pg = new_page(browser, gui_server, viewport=PHONE, **ctx)
+    _open_workbook(pg, text, tmp_path)
+    return pg
+
+
+@pytest.mark.parametrize("make,name", [(lf.mixed_overlap_workbook, "Mixed overlap"), (lf.huge_extent_workbook, "Huge extent"),
+                                       (lf.many_overlap_workbook, "Many overlap")])
+def test_phone_has_no_sideways_scroll(browser, gui_server, tmp_path, make, name):
+    text = make()
+    pg = _phone_page(browser, gui_server, tmp_path, text)
+    try:
+        row = pg.locator("#tableWrap tbody tr[data-pos]").first
+        row.click()
+        pg.wait_for_selector("#layoutPanel .lp-list", timeout=10_000)
+        pg.wait_for_function("() => document.querySelector('#layoutPanel .lp-fig').dataset.settled === '1'", timeout=10_000)
+        settle(pg)
+        assert pg.evaluate("() => document.documentElement.scrollWidth <= window.innerWidth")
+        assert pg.evaluate("() => { const p = document.getElementById('layoutPanel'); return p.scrollWidth <= p.clientWidth }")
+        assert pg.js_errors == []
+    finally:
+        pg.ctx.close()
+
+
+def test_phone_panel_is_under_the_table_and_list_comes_first(browser, gui_server, tmp_path):
+    pg = _phone_page(browser, gui_server, tmp_path, lf.mixed_overlap_workbook())
+    try:
+        _pick(pg, "Mixed overlap")
+        top = pg.evaluate("""() => { const r = (s) => document.querySelector(s).getBoundingClientRect();
+            return {table: r('#tableWrap').bottom, panel: r('#layoutPanel').top, list: r('#layoutPanel .lp-list').top,
+                    note: r('#layoutPanel .lp-note').top, draw: r('#layoutPanel .lp-frame').top}; }""")
+        assert top["panel"] >= top["table"] - 1
+        assert top["list"] < top["note"] < top["draw"]
+        # the reading order is the DOM order: the same
+        order = pg.evaluate("""() => { const b = document.querySelector('#layoutPanel .lp-body');
+            const at = (s) => { const e = b.querySelector(s); let i = 0; for (const n of b.querySelectorAll('*')) { if (n === e) return i; i++; } };
+            return [at('.lp-list'), at('.lp-note'), at('.lp-frame')]; }""")
+        assert order == sorted(order)
+    finally:
+        pg.ctx.close()
+
+
+def test_phone_labels_fall_back_on_screen_pixels(browser, gui_server, tmp_path, wb_path):
+    text = lf.nested_workbook()
+    wide = new_page(browser, gui_server, viewport=WIDE)
+    try:
+        _open_workbook(wide, text, tmp_path, "wide")
+        _pick(wide, "Nested")
+        shown = {l["i"]: l for l in wide.evaluate(LABELS)}
+        names_wide = {i for i, l in shown.items() if l["kind"] == "name"}
+        missing_wide = wide.locator("#layoutPanel .lp-frame").get_attribute("data-hidden")
+    finally:
+        wide.ctx.close()
+    assert names_wide
+    pg = _phone_page(browser, gui_server, tmp_path, text)
+    try:
+        _pick(pg, "Nested")
+        labels = pg.evaluate(LABELS)
+        now = {l["i"]: l for l in labels}
+        for i in names_wide:                                   # a name that showed at 1360 px is as long, cut, a letter or gone
+            assert i not in now or now[i]["kind"] == "letter" or len(now[i]["text"]) <= len(shown[i]["text"]), (shown[i], now[i])
+        assert any(i not in now or now[i]["kind"] == "letter" for i in names_wide)
+        for a in range(len(labels)):
+            for b in range(a + 1, len(labels)):
+                p, q = labels[a], labels[b]
+                assert p["x"] + p["w"] <= q["x"] or q["x"] + q["w"] <= p["x"] or p["y"] + p["h"] <= q["y"] or q["y"] + q["h"] <= p["y"], (p, q)
+        assert int(pg.locator("#layoutPanel .lp-frame").get_attribute("data-hidden")) > int(missing_wide)
+        assert pg.js_errors == []
+    finally:
+        pg.ctx.close()
+
+
+SPACING = """* { line-height: 1.5 !important; letter-spacing: 0.12em !important; word-spacing: 0.16em !important; }
+p, .desc, dd { margin-bottom: 2em !important; }"""
+
+
+def test_note_wraps_and_is_not_clipped(browser, gui_server, tmp_path):
+    pg = _phone_page(browser, gui_server, tmp_path, lf.many_overlap_workbook())
+    try:
+        _pick(pg, "Many overlap")
+        pg.add_style_tag(content=SPACING)
+        pg.wait_for_function("() => document.querySelector('#layoutPanel .lp-fig').dataset.settled === '1'", timeout=10_000)
+        settle(pg)
+        got = pg.evaluate("""() => { const n = document.querySelector('#layoutPanel .lp-note'); const p = document.getElementById('layoutPanel');
+            const pr = p.getBoundingClientRect(); const nr = n.getBoundingClientRect();
+            return {scroll: n.scrollHeight, client: n.clientHeight, ov: getComputedStyle(n).overflow, panelW: p.scrollWidth <= p.clientWidth,
+                    inside: nr.left >= pr.left - 1 && nr.right <= pr.right + 1, page: document.documentElement.scrollWidth <= innerWidth,
+                    text: n.textContent.length}; }""")
+        assert got["text"] > 100
+        assert got["scroll"] <= got["client"] + 1 and got["ov"] == "visible"
+        assert got["panelW"] and got["inside"] and got["page"]
+    finally:
+        pg.ctx.close()
+
+
+def test_wide_panel_is_beside_the_table(wide):
+    _pick(wide, "Mixed overlap")
+    box = wide.evaluate("""() => { const t = document.getElementById('tableWrap').getBoundingClientRect();
+        return {tl: t.left, tw: t.width, pl: document.getElementById('layoutPanel').getBoundingClientRect().left}; }""")
+    assert box["pl"] > box["tl"] + box["tw"] / 2
+    order = wide.evaluate("() => [...document.querySelectorAll('#layoutPanel .lp-body > *')].map(e => e.className)")
+    assert order == ["lp-fig", "lp-listwrap"]
+
+
+def test_the_order_follows_the_window_when_it_is_resized(wide):
+    _pick(wide, "Mixed overlap")
+    wide.set_viewport_size(PHONE)
+    wide.wait_for_function("() => document.querySelector('#layoutPanel .lp-body').firstElementChild.className === 'lp-listwrap'", timeout=5_000)
+    assert wide.evaluate("() => [...document.querySelectorAll('#layoutPanel .lp-body > *')].map(e => e.className)") == \
+        ["lp-listwrap", "lp-note", "lp-fig"]
+    wide.set_viewport_size(WIDE)
+    wide.wait_for_function("() => document.querySelector('#layoutPanel .lp-body').firstElementChild.className === 'lp-fig'", timeout=5_000)
+    assert wide.evaluate("() => [...document.querySelectorAll('#layoutPanel .lp-fig > *')].map(e => e.className.split(' ')[0])") == \
+        ["lp-frame", "lp-note", "lp-legend"]
+    assert wide.locator("#layoutPanel .lp-z").count() == 9 and wide.js_errors == []
+
+
+THEME_IDS = [
+    "shop", "matcha", "fjord", "contrast", "harbor", "meadow", "lagoon", "slate", "graphite", "paper", "glacier", "pine", "olive",
+    "citrus", "ocean", "cobalt", "navy", "midnight", "rose", "berry", "mint", "jade", "moss", "steel", "mono", "ink", "frost",
+    "birch", "peacock", "marine", "canopy", "tide", "cornflower", "spruce"]
+
+
+def _set_theme(pg, theme, mode):
+    pg.evaluate("([t, m]) => { const d = document.documentElement; d.dataset.theme = t; d.dataset.mode = m; d.dataset.pref = m; }", [theme, mode])
+
+
+def test_the_theme_list_here_is_the_servers_list():
+    from py_tbparse import webgui
+    assert THEME_IDS == list(webgui.THEMES)
+
+
+@pytest.mark.parametrize("mode", ["light", "dark"])
+@pytest.mark.parametrize("theme", THEME_IDS)
+def test_axe_in_every_theme_with_overlap(browser, gui_server, tmp_path, theme, mode):
+    pg = new_page(browser, gui_server, color_scheme=mode, viewport=WIDE)
+    try:
+        _open_workbook(pg, lf.mixed_overlap_workbook(), tmp_path)
+        _set_theme(pg, theme, mode)
+        _pick(pg, "Mixed overlap")
+        _line(pg, "Inner").focus()
+        pg.keyboard.press("Enter")
+        settle(pg)
+        assert pg.locator("#layoutPanel .lp-selected").count() == 1
+        assert failures(pg, f"panel {theme} {mode}") == []
+        assert pg.js_errors == []
+    finally:
+        pg.ctx.close()
+
+
+COLOURS = """() => { const rgb = (c) => c.match(/[0-9.]+/g).slice(0, 3).map(Number);
+  const one = (s) => document.querySelector(s); const cs = (e, p) => getComputedStyle(e)[p];
+  // what is really behind the drawing: the first opaque background going up from the frame (the frame has its own)
+  const behind = (e) => { for (; e; e = e.parentElement) { const m = cs(e, 'backgroundColor').match(/[0-9.]+/g);
+    if (m && (m.length < 4 || +m[3] === 1)) return m.slice(0, 3).map(Number); } return [255, 255, 255]; };
+  const panel = behind(one('#layoutPanel .lp-svg'));
+  const out = {panel, zones: [], labels: [], marker: null};
+  for (const z of document.querySelectorAll('#layoutPanel .lp-z')) out.zones.push({kind: z.getAttribute('class'), stroke: rgb(cs(z, 'stroke'))});
+  for (const t of document.querySelectorAll('#layoutPanel .lp-label')) out.labels.push({fill: rgb(cs(t, 'fill')), stroke: rgb(cs(t, 'stroke'))});
+  const m = one('#layoutPanel .lp-marker rect'); if (m) out.marker = {stroke: rgb(cs(m, 'stroke'))};
+  const f = one('#layoutPanel .lp-frame'); out.frame = rgb(cs(f, 'borderTopColor'));
+  const h = one('#layoutPanel .lp-seloverlay'); out.overlay = h ? rgb(cs(h, 'stroke')) : null;
+  return out; }"""
+
+
+def test_drawn_contrast_in_every_theme(browser, gui_server, tmp_path):
+    pg = new_page(browser, gui_server, viewport=WIDE)
+    try:
+        _open_workbook(pg, lf.everything_workbook(), tmp_path)
+        bad = []
+        for name in ("Mixed overlap", "Huge extent"):
+            _pick(pg, name)
+            if name == "Mixed overlap":
+                _line(pg, "Inner").focus()
+                pg.keyboard.press("Enter")
+            for theme in THEME_IDS:
+                for mode in ("light", "dark"):
+                    _set_theme(pg, theme, mode)
+                    got = pg.evaluate(COLOURS)
+                    tag = f"{name} {theme} {mode}"
+                    assert got["zones"] and got["labels"], tag
+                    # non-text: every outline, the dashed frame, the selection overlay, the 100000 marker against the panel
+                    for z in got["zones"]:
+                        if contrast(z["stroke"], got["panel"]) < 3.0:
+                            bad.append(f"{tag} outline {z['kind']} {contrast(z['stroke'], got['panel']):.2f}")
+                    for key in ("frame", "overlay"):
+                        if got[key] is not None and contrast(got[key], got["panel"]) < 3.0:
+                            bad.append(f"{tag} {key} {contrast(got[key], got['panel']):.2f}")
+                    if got["marker"] and contrast(got["marker"]["stroke"], got["panel"]) < 3.0:
+                        bad.append(f"{tag} marker {contrast(got['marker']['stroke'], got['panel']):.2f}")
+                    for lb in got["labels"]:
+                        if contrast(lb["fill"], lb["stroke"]) < 4.5:
+                            bad.append(f"{tag} label {contrast(lb['fill'], lb['stroke']):.2f}")
+        assert sorted(set(bad)) == []
+    finally:
+        pg.ctx.close()

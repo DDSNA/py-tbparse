@@ -229,7 +229,29 @@
     });
     listWrap.appendChild(ol);
     listWrap.appendChild(unplacedList(info, unplaced));
-    host.append(fig, listWrap);
+    // Under 760 px the order is the list, then the note, then the drawing ("the list is the content"). It is done in the
+    // DOM, not with CSS order, so a screen reader reads what is shown. Moving nodes keeps every listener on them.
+    const narrow = typeof matchMedia === 'function' ? matchMedia('(max-width: 760px)') : null;
+    function arrange() {
+      const phone = !!(narrow && narrow.matches);
+      if (host.dataset.order === (phone ? 'phone' : 'wide') && fig.parentNode === host) return;
+      const had = document.activeElement && listWrap.contains(document.activeElement) ? document.activeElement : null;
+      host.dataset.order = phone ? 'phone' : 'wide';
+      if (phone) {
+        host.append(listWrap, note, fig);
+        fig.replaceChildren(frame, key);
+      } else {
+        fig.replaceChildren(frame, note, key);
+        host.append(fig, listWrap);
+      }
+      if (had) had.focus();
+    }
+    function onNarrow() { arrange(); }
+    if (narrow) {
+      if (narrow.addEventListener) narrow.addEventListener('change', onNarrow); else if (narrow.addListener) narrow.addListener(onNarrow);
+    }
+    host.dataset.order = '';
+    arrange();
 
     let shapes = [];
     let sel = -1;
@@ -477,7 +499,11 @@
       observer.observe(fig);
     }
     return {
-      destroy() { clearTimeout(timer); if (observer) observer.disconnect(); },
+      destroy() {
+        clearTimeout(timer);
+        if (observer) observer.disconnect();
+        if (narrow) { if (narrow.removeEventListener) narrow.removeEventListener('change', onNarrow); else if (narrow.removeListener) narrow.removeListener(onNarrow); }
+      },
       zones: zs, info, redraw: draw, select: (k) => setSel(k, true),
       // clears a selected zone; true when there was one (Escape clears it before it closes the panel)
       clearSelection() { if (sel < 0) return false; setSel(-1, false); return true; },
