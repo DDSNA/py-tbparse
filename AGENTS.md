@@ -469,7 +469,7 @@ a clash the plan is run again as `rename` so every clash is listed, and `blocked
 The Styles view (`#styles`, sidebar Workbook group, a pseudo-table like `libraries`) is `styles.js` plus `/style/*` in `webgui.py` (`GET /style/palettes`
 paged at `STYLE_PAGE` = 100 with the `check` lines, `GET /style/state`, `POST /style/export` (`format` style or tps, download only), `/style/upload` (raw bytes,
 at most `MAX_STYLE_BYTES`, `.style.json` or `.tps`, parsed in memory by `style.palettes_from_bytes`, kept in `_STATE["sty"]`), `/style/plan`, `/style/add`,
-`/style/clear`). No endpoint takes a path or writes a file, so it cannot touch the open workbook or a real `Preferences.tps`: bytes come from
+`/style/clear`; Formatting card (WP7-2e): `GET /style/formats`, `POST /style/format-plan` (`scopes`, `force`, `on_clash`, paged), `/style/format-apply` (bytes of `style.build_styled`, header `X-Style-Applied`), `/style/format-export`; the upload also keeps the checked style dict from `style.style_from_bytes` in `_sty_state()["style"]`, dropped with the palette records, and answers `has_formatting`; `force` with `fail` is refused). No endpoint takes a path or writes a file, so it cannot touch the open workbook or a real `Preferences.tps`: bytes come from
 `style.build_export` and `style.build_with_palettes`, never `export_palettes`/`import_palettes`. The default policy is `fail` and `plan_palette_import`
 lists every clash itself. Chips carry the hex in `aria-label`. Tests: `tests/test_webgui_styles.py`, `tests/test_gui_styles.py`.
 

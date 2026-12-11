@@ -215,6 +215,8 @@ The example workbook has no palettes of its own. Here a small file with two pale
 
 ![Styles: brand-palettes.tps with 2 palettes, the four choices Stop, Skip, Rename and Replace, and Plan: 2 to add with the colour chips of Superstore Brand](https://raw.githubusercontent.com/DDSNA/py-tbparse/main/docs/guide-styles.png)
 
+**Formatting** (the third card) lists the fonts and formats the workbook stores and can apply those of a `.style.json` to a copy of the workbook: it adds or changes formats, recolours no marks, and the result is schema-valid but not opened in Tableau. A format the workbook already has is kept unless you tick **Replace formats the workbook already has (--force)**, and the plan is shown before the download.
+
 To use an exported `Preferences.tps` in Tableau Desktop, keep a copy of your own `Preferences.tps` (in My Tableau Repository), put the new one in its place and restart Tableau.
 
 </details>

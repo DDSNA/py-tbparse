@@ -36,12 +36,24 @@
   let page = null;
   let exportName = '';
   let busy = false;
+  let fmt = null;                    // page of /style/formats
+  let fmtQ = { text: '', offset: 0 };
+  let fmtReq = 0;
+  let fmtScopes = { workbook: true, dashboards: true, sheets: false };
+  let fmtForce = false;
+  let fmtClash = 'skip';
+  let fplan = null;                  // answer of /style/format-plan, or { error }
+  let fplanOffset = 0;
+  let fplanReq = 0;
+  let fmtName = '';
 
   function fresh() { return { text: '', offset: 0 }; }
   function init(helpers) { D = helpers; }
   function reset() {
     q = fresh(); picked = new Set(); file = null; policy = 'fail'; planOffset = 0; plan = null; page = null;
     exportName = ''; busy = false; clearTimeout(timer); req++; planReq++;
+    fmt = null; fmtQ = { text: '', offset: 0 }; fmtScopes = { workbook: true, dashboards: true, sheets: false };
+    fmtForce = false; fmtClash = 'skip'; fplan = null; fplanOffset = 0; fmtName = ''; fmtReq++; fplanReq++;
   }
   function num(n) { return Number(n).toLocaleString('en-US'); }
 
@@ -407,12 +419,272 @@
     return sec;
   }
 
+  // ---- section 3: fonts and dashboard formats ----
+  const FORMAT_GROUPS = {
+    'fonts': 'Fonts', 'workbook_rules': 'Workbook rules', 'dashboard': 'Dashboard roles',
+    'dashboard_rules': 'Dashboard rules', 'sheet_defaults': 'Sheet defaults',
+  };
+  const FORMAT_ACTIONS = {
+    'add': 'Add', 'same': 'Same, nothing to do', 'skip': 'Keep what the workbook has', 'force': 'Replace',
+    'unsupported': 'Not written, not supported yet', 'no-target': 'No place for it in this workbook', 'fail': 'Clash, stops the download',
+  };
+  const SCOPE_CHOICES = [['workbook', 'Workbook'], ['dashboards', 'Dashboards'], ['sheets', 'Sheets']];
+  const HEX = /^#[0-9A-Fa-f]{6}([0-9A-Fa-f]{2})?$/;
+
+  function valueCell(v) {
+    const td = D.el('td', 'fmt-value');
+    if (HEX.test(v)) {
+      const chip = D.el('span', 'sty-chip fmt-chip'); chip.style.background = v; chip.setAttribute('aria-hidden', 'true');
+      td.appendChild(chip);
+    }
+    td.appendChild(D.el('code', '', v));
+    return td;
+  }
+
+  function formatsTable() {
+    const wrap = D.el('div', 'lib-table-wrap');
+    const t = D.el('table', 'lib-table'); t.id = 'fmtTable';
+    t.appendChild(D.el('caption', 'sr-only', 'Fonts and formats found in this workbook'));
+    const head = D.el('thead'); const hr = D.el('tr');
+    ['Where', 'Setting', 'Value', 'Note'].forEach((h) => { const th = D.el('th', '', h); th.scope = 'col'; hr.appendChild(th); });
+    head.appendChild(hr);
+    const body = D.el('tbody');
+    let last = null;
+    fmt.rows.forEach((r) => {
+      if (r.section !== last) {
+        last = r.section;
+        const g = D.el('tr', 'fmt-group'); const th = D.el('th', '', FORMAT_GROUPS[r.section] || r.section);
+        th.colSpan = 4; th.scope = 'colgroup'; g.appendChild(th); body.appendChild(g);
+      }
+      const tr = D.el('tr');
+      tr.appendChild(D.el('td', 'lib-name', r.where));
+      tr.appendChild(D.el('td', '', r.attr + (r.scope ? ' (' + r.scope + ')' : '')));
+      tr.appendChild(valueCell(r.value));
+      tr.appendChild(D.el('td', 'lib-why', r.note || ''));
+      body.appendChild(tr);
+    });
+    t.append(head, body); wrap.appendChild(t);
+    return wrap;
+  }
+
+  function formatsPager() {
+    if (!fmt.matching) return D.el('div', 'lib-pager');
+    return pager(fmt, 'fmt', (last) => 'Showing ' + num(fmt.offset + 1) + '–' + num(last) + ' of ' + num(fmt.matching) +
+      (fmt.matching !== fmt.total ? ' matching (' + num(fmt.total) + ' in all)' : ''),
+      () => { fmtQ.offset = Math.max(0, fmtQ.offset - PAGE); loadFormats(); }, () => { fmtQ.offset += PAGE; loadFormats(); });
+  }
+
+  async function doFormatExport(button) {
+    busy = true; button.disabled = true;
+    D.setStatus('Making the file ...', false, 'busy');
+    try {
+      const name = await save('/style/format-export', { name: fmtName.trim() || undefined }, 'formats.style.json');
+      D.setStatus('Saved ' + name + '. It holds fonts and formats, not the workbook.', false, 'ok');
+    } catch (e) { D.fail(e, 'Nothing was saved'); }
+    busy = false; button.disabled = false;
+  }
+
+  function formatsList() {
+    const box = D.el('div', 'fmt-list');
+    const h = D.el('h3', '', 'What this workbook has');
+    box.appendChild(h);
+    if (!fmt) { box.appendChild(D.el('p', 'note', 'Reading the formats ...')); return box; }
+    if (!fmt.total) {
+      box.appendChild(D.el('p', 'lib-empty', 'No fonts or formats are stored in this workbook. Tableau keeps its defaults in the application, so there is nothing to read.'));
+      return box;
+    }
+    const bar = D.el('div', 'lib-filters');
+    bar.setAttribute('role', 'group'); bar.setAttribute('aria-label', 'Filter the formats');
+    const text = D.el('input', 'field'); text.id = 'fmtText'; text.type = 'search'; text.value = fmtQ.text;
+    text.placeholder = 'Search formats'; text.setAttribute('aria-label', 'Search formats');
+    text.addEventListener('input', () => {
+      clearTimeout(timer);
+      timer = setTimeout(() => { fmtQ.text = text.value.trim(); fmtQ.offset = 0; loadFormats(); }, 250);
+    });
+    bar.appendChild(text);
+    box.append(bar, formatsTable(), formatsPager());
+    if (fmt.mixed.length) {
+      const d = D.el('details', 'fmt-mixed'); d.id = 'fmtMixed';
+      d.appendChild(D.el('summary', '', D.plural(fmt.mixed.length, 'role') + ' with more than one value (the most frequent is shown)'));
+      const ul = D.el('ul', 'sty-problems'); fmt.mixed.forEach((t) => ul.appendChild(D.el('li', '', t)));
+      d.appendChild(ul); box.appendChild(d);
+    }
+    const ex = D.el('div', 'lib-export');
+    const nameWrap = D.el('label', 'lib-field');
+    nameWrap.append(D.el('span', '', 'Style file name (optional)'));
+    const nm = D.el('input', 'field'); nm.id = 'fmtName'; nm.type = 'text'; nm.maxLength = 120; nm.value = fmtName;
+    nm.addEventListener('input', () => { fmtName = nm.value; });
+    nameWrap.appendChild(nm);
+    const go = D.el('button', 'btn', 'Download as style file'); go.type = 'button'; go.id = 'fmtExport'; go.disabled = busy;
+    go.addEventListener('click', () => doFormatExport(go));
+    ex.append(nameWrap, go);
+    box.appendChild(ex);
+    return box;
+  }
+
+  function formatScopes() {
+    return SCOPE_CHOICES.map((c) => c[0]).filter((k) => fmtScopes[k]);
+  }
+
+  function formatOptions() {
+    const box = D.el('div', 'fmt-options');
+    const fs = D.el('fieldset', 'lib-policy'); fs.id = 'fmtScopes';
+    fs.appendChild(D.el('legend', '', 'What to apply'));
+    SCOPE_CHOICES.forEach(([k, title]) => {
+      const row = D.el('label', 'lib-radio');
+      const c = D.el('input'); c.type = 'checkbox'; c.id = 'fmtScope-' + k; c.checked = !!fmtScopes[k];
+      c.addEventListener('change', () => { fmtScopes[k] = c.checked; fplanOffset = 0; loadFormatPlan(); });
+      row.append(c, D.el('span', '', title)); fs.appendChild(row);
+    });
+    const pol = D.el('fieldset', 'lib-policy'); pol.id = 'fmtPolicy';
+    pol.appendChild(D.el('legend', '', 'If the workbook already has a format with another value'));
+    const f = D.el('label', 'lib-radio');
+    const fc = D.el('input'); fc.type = 'checkbox'; fc.id = 'fmtForce'; fc.checked = fmtForce;
+    fc.addEventListener('change', () => {
+      fmtForce = fc.checked; if (fmtForce) fmtClash = 'skip';
+      fplanOffset = 0; loadFormatPlan();
+    });
+    const ft = D.el('span', ''); ft.append(D.el('strong', '', 'Replace formats the workbook already has (--force)'),
+      D.el('span', 'lib-sub', 'Off by default: a format the workbook already sets is kept, even when it is only Tableau’s default.'));
+    f.append(fc, ft); pol.appendChild(f);
+    [['skip', 'Keep them and go on (default)'], ['fail', 'Stop and list them']].forEach(([v, title]) => {
+      const row = D.el('label', 'lib-radio');
+      const r = D.el('input'); r.type = 'radio'; r.name = 'fmtClash'; r.value = v; r.checked = fmtClash === v;
+      r.disabled = fmtForce;
+      r.addEventListener('change', () => { fmtClash = v; fplanOffset = 0; loadFormatPlan(); });
+      row.append(r, D.el('span', '', title)); pol.appendChild(row);
+    });
+    box.append(fs, pol);
+    return box;
+  }
+
+  function formatPlanSummary() {
+    const parts = [];
+    [['add', 'to add'], ['force', 'to replace'], ['same', 'already the same'], ['skip', 'kept as they are'],
+     ['fail', 'in a clash'], ['unsupported', 'not supported yet'], ['no-target', 'with no place'],
+    ].forEach(([k, t]) => { if (fplan.counts[k]) parts.push(num(fplan.counts[k]) + ' ' + t); });
+    return parts.length ? parts.join(', ') : 'Nothing to apply.';
+  }
+
+  function formatPlanTable() {
+    const wrap = D.el('div', 'lib-table-wrap');
+    const t = D.el('table', 'lib-table'); t.id = 'fmtPlan';
+    t.appendChild(D.el('caption', 'sr-only', 'What applying the formats does, format by format'));
+    const head = D.el('thead'); const hr = D.el('tr');
+    ['Where', 'Setting', 'Now', 'New', 'Action', 'Why'].forEach((h) => { const th = D.el('th', '', h); th.scope = 'col'; hr.appendChild(th); });
+    head.appendChild(hr);
+    const body = D.el('tbody');
+    fplan.rows.forEach((r) => {
+      const tr = D.el('tr'); tr.dataset.action = r.action;
+      const nm = D.el('td', 'lib-name'); nm.appendChild(D.el('div', '', r.where));
+      nm.appendChild(D.el('div', 'lib-sub', r.scope + (r.target && r.target !== r.scope ? ': ' + r.target : '')));
+      tr.appendChild(nm);
+      tr.appendChild(D.el('td', '', r.attr));
+      tr.appendChild(valueCell(r.current === '' ? 'none' : String(r.current)));
+      tr.appendChild(valueCell(String(r.new)));
+      tr.appendChild(D.el('td', 'lib-action', FORMAT_ACTIONS[r.action] || r.action));
+      tr.appendChild(D.el('td', 'lib-why', r.reason || ''));
+      body.appendChild(tr);
+    });
+    t.append(head, body); wrap.appendChild(t);
+    return wrap;
+  }
+
+  function sectionThree() {
+    const sec = D.el('section', 'lib-card'); sec.setAttribute('aria-labelledby', 'styH3');
+    const h = D.el('h2', '', 'Formatting'); h.id = 'styH3';
+    sec.append(h, D.el('p', 'note', 'Fonts, workbook rules and dashboard formats. Adds or changes formats; recolours no marks; not opened in Tableau. You get a new workbook to download: the open workbook is not changed and no file is written on the machine that runs py-tbparse.'));
+    sec.appendChild(formatsList());
+    sec.appendChild(D.el('h3', '', 'Apply from a file'));
+    if (!file) {
+      sec.appendChild(D.el('p', 'note', 'Choose a *.style.json file with formatting in the card above (Add palettes from a file); the same file block serves both cards.'));
+      return sec;
+    }
+    if (!file.has_formatting) {
+      const n = D.el('p', 'note', file.file + ' holds palettes only, no formatting. Choose a *.style.json made by Download as style file (or py-tbparse style extract).');
+      n.id = 'fmtNone'; sec.appendChild(n);
+      return sec;
+    }
+    sec.appendChild(formatOptions());
+    const out = D.el('div', 'lib-plan'); out.id = 'fmtPlanBox'; out.setAttribute('aria-live', 'polite');
+    if (!formatScopes().length) {
+      out.appendChild(D.el('p', 'note', 'Choose at least one thing to apply.'));
+    } else if (fplan && fplan.error) {
+      const e = D.el('p', 'lib-problem', fplan.error); e.id = 'fmtPlanError'; out.appendChild(e);
+    } else if (fplan) {
+      const sum = D.el('p', 'lib-plan-line'); sum.id = 'fmtPlanSummary';
+      sum.append(D.el('strong', '', fplan.blocked ? 'Stopped: ' : 'Plan: '), formatPlanSummary());
+      sum.dataset.blocked = fplan.blocked ? 'true' : 'false';
+      out.appendChild(sum);
+      if (fplan.blocked) out.appendChild(D.el('p', 'lib-problem', 'The download is off because some formats already have another value. Choose Keep them, or replace them, to go on.'));
+      if (fplan.boilerplate_kept) out.appendChild(D.el('p', 'note', fplan.boilerplate_kept + ' of the kept formats are values Tableau writes by default (margin 4, no border); Replace formats the workbook already has replaces them.'));
+      fplan.warnings.forEach((w) => out.appendChild(D.el('p', 'note', w)));
+      out.append(formatPlanTable(), pager(fplan, 'fmtPlan', (last) => 'Plan rows ' + num(fplan.offset + 1) + '–' + num(last) + ' of ' + num(fplan.total),
+        () => { fplanOffset = Math.max(0, fplanOffset - PAGE); loadFormatPlan(); }, () => { fplanOffset += PAGE; loadFormatPlan(); }));
+    } else {
+      out.appendChild(D.el('p', 'note', 'Checking ...'));
+    }
+    sec.appendChild(out);
+    const go = D.el('button', 'btn primary', 'Download new workbook'); go.type = 'button'; go.id = 'fmtApply';
+    go.disabled = busy || !fplan || !!fplan.error || !!fplan.blocked || !fplan.will_apply || !formatScopes().length;
+    go.addEventListener('click', async () => {
+      busy = true; go.disabled = true;
+      D.setStatus('Applying the formats ...', false, 'busy');
+      try {
+        const name = await save('/style/format-apply', { scopes: formatScopes(), force: fmtForce, on_clash: fmtClash }, 'workbook_styled.twb');
+        D.setStatus('Saved ' + name + ': ' + D.plural(fplan.will_apply, 'format') + ' added or changed. The open workbook is unchanged. Schema-valid, not opened in Tableau: open the copy in Tableau before you rely on it.', false, 'ok');
+      } catch (e) { D.fail(e, 'Nothing was saved'); }
+      busy = false; go.disabled = false;
+    });
+    const row = D.el('div', 'lib-go');
+    row.appendChild(go);
+    if (fplan && !fplan.error && !fplan.blocked && !fplan.will_apply) row.appendChild(D.el('span', 'note', 'There is nothing to add or replace.'));
+    sec.appendChild(row);
+    return sec;
+  }
+
+  async function loadFormats() {
+    const mine = ++fmtReq;
+    const p = new URLSearchParams();
+    if (fmtQ.text) p.set('q', fmtQ.text);
+    p.set('offset', String(fmtQ.offset)); p.set('limit', String(PAGE));
+    try {
+      const data = await D.fetchJSON('/style/formats?' + p.toString());
+      if (mine !== fmtReq) return;
+      fmt = data;
+    } catch (e) {
+      if (mine !== fmtReq) return;
+      fmt = { total: 0, matching: 0, offset: 0, rows: [], mixed: [] };
+      D.fail(e);
+    }
+    draw();
+  }
+
+  async function loadFormatPlan() {
+    const mine = ++fplanReq;
+    fplan = null;
+    draw();
+    if (!file || !file.has_formatting || !formatScopes().length) return;
+    try {
+      const res = await fetch('/style/format-plan', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ scopes: formatScopes(), force: fmtForce, on_clash: fmtClash, offset: fplanOffset, limit: PAGE }) });
+      const data = await res.json();
+      if (mine !== fplanReq) return;
+      fplan = res.ok ? data : { error: data.error || res.statusText };
+    } catch (e) {
+      if (mine !== fplanReq) return;
+      fplan = { error: String(e.message || e) };
+    }
+    draw();
+  }
+
   function draw(focusId) {
+    if (!page) return;               // the palette list is the first thing drawn; the other cards wait for it
     const wrap = D.$('tableWrap');
     const active = focusId || (document.activeElement && wrap.contains(document.activeElement) ? document.activeElement.id : '');
-    const caret = active === 'styText' ? document.activeElement.selectionStart : null;
+    const caret = (active === 'styText' || active === 'fmtText' || active === 'fmtName') ? document.activeElement.selectionStart : null;
     const panel = D.el('div', 'lib');
-    panel.append(sectionOne(), sectionTwo());
+    panel.append(sectionOne(), sectionTwo(), sectionThree());
     D.labelCells(panel);
     wrap.innerHTML = '';
     wrap.appendChild(panel);
@@ -474,9 +746,10 @@
       let data = {};
       try { data = JSON.parse(xhr.responseText); } catch (e) { /* not JSON */ }
       if (xhr.status >= 200 && xhr.status < 300) {
-        file = data.file; plan = null; planOffset = 0;
+        file = data.file; plan = null; planOffset = 0; fplan = null; fplanOffset = 0;
         D.setStatus('Read ' + f.name + '. Check the plan before you download.', false, 'ok');
         loadPlan();
+        if (file.has_formatting) loadFormatPlan();
       } else {
         D.fail(new Error(data.error || xhr.statusText), 'Nothing was added');
       }
@@ -490,8 +763,9 @@
     if (!file) {
       try { const st = await D.fetchJSON('/style/state'); file = st.file; } catch (e) { /* the list reports its own errors */ }
     }
-    await load();
+    await Promise.all([load(), loadFormats()]);
     if (file && !plan) loadPlan();
+    if (file && file.has_formatting && !fplan) loadFormatPlan();
   }
 
   window.StylesView = { init: init, render: render, reset: reset, pageSize: PAGE };
