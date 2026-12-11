@@ -2,7 +2,7 @@
 
 Part of [py-tbparse](https://github.com/DDSNA/py-tbparse). This is the one page that says what is built, what is being built, what comes next and in which order. The other plan pages keep the designs; this page points at them and does not repeat them.
 
-Written 2026-10-22, refreshed 2026-12-11 against `main` at `40ea9f8` (version 0.5.9 is the last release, tag `v0.5.9` at `6b59de3`, cut from the `v0.5.8` tag and not on `main`; PyPI 0.5.9, the GHCR tag and the GitHub release checked on 2026-12-11). Facts come from the plan pages listed below, `AGENTS.md`, the README, the GitHub project [#6](https://github.com/users/DDSNA/projects/6), the open issues and the merged pull requests. Where a line says "verified" it was checked by reading the code on `main` or running a command; everything else is read from the docs and may be out of date. **Nothing py-tbparse writes has been checked in Tableau Desktop** except one template path ([verify-in-tableau.md](verify-in-tableau.md)); the check list in [tableau-check.md](tableau-check.md) is still "not run".
+Written 2026-10-22, refreshed 2026-12-11 (late) against `main` at `1671429`. Version 0.6.0 is the last release (tag `v0.6.0` at `04f53b8`, PyPI 0.6.0, GitHub release and the `Release` and `Docker publish` runs checked on 2026-12-11; the GHCR tag was not read directly). `hotfix/0.6.0` exists. Facts come from the plan pages listed below, `AGENTS.md`, `git log`, `gh pr list` and `gh issue list`.
 
 How to keep this page true: when a pull request merges or the owner decides something, change the row here in the same PR. For the live state use `git log`, `gh pr list` and `gh issue list`; if they disagree with this page, they win. How the work moves from spec to release: [dev-loop.md](dev-loop.md).
 
@@ -108,6 +108,17 @@ PR #215 already does part of what the plan called WP3 (a row opens the panel ins
 | WP4b leftovers: borrowed remote types, missing metadata children, Snowflake identifier case | blocked (needs Tableau or samples) | #39 |
 
 Every planned writer change (B3 to B6) adds rows to the check list; none of them can be called "works in Tableau" until the owner reports back.
+
+### Release 0.6.1 (owner, 2026-12-11 late)
+
+| Id | Work | Status | Notes |
+| --- | --- | --- | --- |
+| B5 | Formatting card in the app and a corpus test | #281 merged; #282 being updated against `main` | schema-valid, not opened in Tableau; no screen-reader pass |
+| S1 | Bug sweep of the #276 sub-issues: #269 flaky test, #270 `_xml.py` temp names, #273 export leftovers, #272 stale strings; #271 (export zip held in the browser) is investigated, not built | in progress | one small PR each |
+| S2 | Split `style.py` into `styleformat.py` (no behaviour change) | planned, starts after B5 merges | |
+| S3 | Docs screenshots of the layout panel and the Formatting card | planned, starts after B5 merges | new script steps |
+| B6 | Docs and Tableau check rows for the formatting features (rows 43 and 45) | planned, starts after B5 merges | the check itself stays the owner's |
+| M1 | Mirror script push to the private `christmas.danserban.ro` repo fails with a hash-algorithm error | read-only diagnosis | not part of py-tbparse |
 
 ### Other open items
 
@@ -218,6 +229,8 @@ Answers of 2026-12-11:
 - **WP7 slice 2 Q2 and Q4:** parked.
 - **Style packages:** start B3, B4 and B5, in that order (B3 first; B4 and B5 after it merges). B3 and C5 go into 0.6.0 (owner, later the same day); B4 moved into 0.6.0 too (owner, 2026-12-11 16:15Z, #279); B5 is for 0.6.1 (stacked on B4, #281 and #282). The Tableau check stays the owner's, later; output is stated as schema-valid, not opened in Tableau.
 - **Roadmap:** add the screenshots refresh (done: row under "Other open items").
+- **After 0.6.0 (owner, 2026-12-11 late):** B5 merges now and ships in 0.6.1 (#281 merged, #282 follows). Work to start now: the bug sweep of the #276 sub-issues, the `style.py` split, docs screenshots that show the layout panel and the Formatting card, and B6 (docs and Tableau check rows). The mirror-script push failure gets a read-only diagnosis only.
+- **Product direction (owner, 2026-12-11 late):** the browser app is the first-class interface. After 0.6.1 no new feature track starts without the owner's word (localisation and sets or bins are not started). The Tableau rule stays: a writer may ship as "schema-valid, not opened in Tableau" with the caveat in the notes. The README and roadmap list of R-port gaps is corrected to what is really missing; the rest stays "not yet ported".
 
 ## Owner questions still open
 
@@ -226,24 +239,6 @@ Decided questions are not repeated here. Q2 and Q4 below are parked by the owner
 1. WP7 slice 2 Q2: does any existing format count as explicit (Tableau's boilerplate `margin 4` included), so a default restyle skips it? PR #213 builds it that way for workbook rules; 2c is where it matters most. Only matters once the Tableau gate lifts.
 2. WP7 slice 2 Q4: copy title run formatting (fonts in `<run>`) without the text? Plan default: no in this slice. Same.
 
-## Proposed product direction (a proposal, not a decision)
+## Product direction (answered 2026-12-11)
 
-**This section is a proposal written from the README, the docs and the issues. The owner has not agreed to it. Nothing here changes a plan or a status above.**
-
-What the tool is for: reading a Tableau workbook without Tableau, and making safe new copies of it. The README's first lines say it: show what is inside, check it for problems, and make a new file (cleaner names, no private details, fewer dashboards, sheets or calculations from another workbook, new data from a template), never changing the original. Every writer follows three rules that appear in every plan: never overwrite the input, report what was done and what was not, say what has not been checked in Tableau.
-
-Who uses it (inferred from the README's two halves and the issues):
-
-- People who build Tableau workbooks and do not program: the browser app (the user's guide is written for them; GUI work is a large share of recent issues: #84, #142 to #144).
-- People who maintain many workbooks or run checks in CI: the command line, the exit codes (#127), JUnit/SARIF output, the pre-commit hooks.
-- Python users: the library API (`docs/api.md`), which is why the `on_clash` default (#128) and the error classes (#186) matter.
-- Teams that share the app: the Docker image behind a proxy (no login of its own).
-
-Out of scope (from the plan pages' non-goals and the owner's past answers): publishing to Tableau Server or Cloud; Tableau-to-Power-BI conversion; editing a workbook in place; a downgrade writer; recolouring marks; byte-for-byte output (dropped, `diff-xml` instead); a login system in the app; claiming that an output opens in Tableau without a person checking it.
-
-Questions for the owner about this direction:
-
-1. Is the browser app or the command line the first-class interface when the two compete for time (for example, rename acronyms exist only on the command line)?
-2. Should the remaining R-port gaps (formatting, tooltips, axes, sorts, actions, the replication brief) stay listed as "not yet ported", or be declared out of scope now that the project has gone its own way?
-3. Is localisation (WP13) or the next library slice (sets, bins) the next feature track after 0.6.0, or neither?
-4. Should every new writer wait for a Tableau check before it is released, or is "schema-valid, not opened in Tableau" in the docs enough, as now?
+The owner answered the four questions of the earlier proposal (see "Owner answers recorded"): the browser app is first-class; the R-port gaps that remain (tooltips, axes and sorts, actions, calculation complexity, the replication brief) stay "not yet ported"; no next feature track until the owner says; the current Tableau rule stays. What the tool is for, who uses it and what is out of scope is in the README's first lines and the plan pages' non-goals.
