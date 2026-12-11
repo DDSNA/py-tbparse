@@ -1741,6 +1741,8 @@ def _flush_stdout() -> None:
     """Flush stdout inside ``main``'s try. Otherwise a closed pipe or a full disk is found only when Python flushes
     at shutdown, where it prints "Exception ignored" and exits 120. After a failed flush stdout goes to the null
     device so the shutdown flush has nothing left to fail on."""
+    if sys.stdout is None:
+        return
     try:
         sys.stdout.flush()
     except OSError as e:
@@ -1791,6 +1793,8 @@ def _settle(stream) -> None:
     """Flush a real stream while ``main`` can still handle a failure. Bytes left in its buffer would otherwise be
     flushed at interpreter shutdown, and a closed (shared) pipe turns that into exit code 120. On any failure
     the descriptor goes to the null device; there is nothing useful left to say about it."""
+    if stream is None:   # the process started with that descriptor closed (`2>&-`)
+        return
     try:
         stream.flush()
     except (OSError, ValueError):
@@ -1805,8 +1809,10 @@ def main(argv: list[str] | None = None) -> int:
     code is returned (see ``_PipeSafeStream``), for stdout and for stderr alike. ``BrokenPipeError`` that still
     escapes (not from stdout or stderr) is 0."""
     real, real_err = sys.stdout, sys.stderr
-    sys.stdout = _PipeSafeStream(real)
-    sys.stderr = _PipeSafeStream(real_err)
+    if real is not None:
+        sys.stdout = _PipeSafeStream(real)
+    if real_err is not None:
+        sys.stderr = _PipeSafeStream(real_err)
     try:
         code = _main(argv)
         _flush_stdout()

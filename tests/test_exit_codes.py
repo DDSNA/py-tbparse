@@ -404,6 +404,36 @@ def test_real_closed_pipe_keeps_real_exit_code(many_findings, shared, instant):
         assert b"Traceback" not in err and b"Exception ignored" not in err
 
 
+@pytest.mark.skipif(sys.platform == "win32", reason="POSIX descriptors")
+@pytest.mark.parametrize("closed", [1, 2], ids=["stdout-closed", "stderr-closed"])
+def test_real_closed_descriptor_keeps_real_exit_code(closed, tmp_path):
+    """The process starts with fd 1 or fd 2 closed (`>&-`, `2>&-`): sys.stdout/sys.stderr is None."""
+    import os
+    import subprocess
+    env = dict(os.environ, PYTHONPATH=str(HERE.parent) + os.pathsep + os.environ.get("PYTHONPATH", ""))
+
+    def close_it():
+        os.close(closed)
+
+    cases = [([WENJIE, "overview", "--nope"], 2), ([WENJIE, "overview", "-o", WENJIE], 5)]
+    for argv, expected in cases:
+        p = subprocess.run([sys.executable, "-m", "py_tbparse.cli", *map(str, argv)], env=env, preexec_fn=close_it,
+                           stdout=subprocess.PIPE if closed != 1 else None, stderr=subprocess.PIPE if closed != 2 else None,
+                           timeout=120)
+        assert p.returncode == expected, argv
+        assert b"Traceback" not in (p.stderr or b"")
+    # a crash (3): the table function blows up
+    code = ("import sys; from py_tbparse import cli\n"
+            "def boom(*a, **k): raise RuntimeError('boom')\n"
+            "cli.TABLE_SPECS['overview'] = boom\n"
+            f"sys.exit(cli.main([{WENJIE!r}, 'overview']))")
+    p = subprocess.run([sys.executable, "-c", code], env=env, preexec_fn=close_it,
+                       stdout=subprocess.PIPE if closed != 1 else None, stderr=subprocess.PIPE if closed != 2 else None,
+                       timeout=120)
+    assert p.returncode == 3
+    assert (p.stderr or b"").count(b"Traceback") <= 1
+
+
 @pytest.mark.skipif(sys.platform == "win32", reason="POSIX pipes")
 def test_real_open_shared_pipe_still_shows_stderr_messages(many_findings):
     import subprocess
