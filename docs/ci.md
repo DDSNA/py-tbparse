@@ -61,7 +61,7 @@ The repository has a `.pre-commit-hooks.yaml` with three hooks:
 ```yaml
 repos:
   - repo: https://github.com/DDSNA/py-tbparse
-    rev: v0.5.2            # a release tag that contains the hook file
+    rev: v0.6.0            # a release tag that contains the hook file (0.6.0 or later)
     hooks:
       - id: py-tbparse-audit
         args: [--fail-on, warning]
