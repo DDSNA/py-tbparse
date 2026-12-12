@@ -124,6 +124,8 @@ Click **Cards** above the table for one card per dashboard instead: a small sket
 
 ![The Dashboards table: Dashboard 1, 4 worksheets, Sheet 1; Sheet 2; Sheet 3; Sheet 4, size automatic, 2 filters, 0 parameters](https://raw.githubusercontent.com/DDSNA/py-tbparse/main/docs/guide-dashboards.png)
 
+![The layout panel beside the Dashboards table: Dashboard 1 with its size, worksheets and filters, a drawing of 6 zones (Sheet 1 to Sheet 4 and two quick filters) and the note that it is a sketch from stored positions](https://raw.githubusercontent.com/DDSNA/py-tbparse/main/docs/guide-layout-panel.png)
+
 </details>
 
 <details>
@@ -214,6 +216,8 @@ Copy your team's named colour palettes into a workbook, so they are in Tableau's
 The example workbook has no palettes of its own. Here a small file with two palettes was added, and the plan says **2 to add**:
 
 ![Styles: brand-palettes.tps with 2 palettes, the four choices Stop, Skip, Rename and Replace, and Plan: 2 to add with the colour chips of Superstore Brand](https://raw.githubusercontent.com/DDSNA/py-tbparse/main/docs/guide-styles.png)
+
+![The Formatting card with a style file loaded: Apply from a file with Workbook and Dashboards ticked, the choice to keep or stop on a clash, and Plan: 20 to add, 2 already the same, 1 kept as they are, 3 with no place](https://raw.githubusercontent.com/DDSNA/py-tbparse/main/docs/guide-formatting.png)
 
 **Formatting** (the third card) lists the fonts and formats the workbook stores and can apply those of a `.style.json` to a copy of the workbook: it adds or changes formats, recolours no marks, and the result is schema-valid but not opened in Tableau. A format the workbook already has is kept unless you tick **Replace formats the workbook already has (--force)**, and the plan is shown before the download.
 

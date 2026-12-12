@@ -24,6 +24,8 @@ The Field usage table has a `table` column, the source table of each physical fi
 
 ![py-tbparse GUI, the Harbor dark theme with the theme menu open](https://raw.githubusercontent.com/DDSNA/py-tbparse/main/docs/gui-themes.png)
 
+The Dashboards layout panel and the Styles Formatting card are shown in the [user's guide](https://github.com/DDSNA/py-tbparse/blob/main/README.md#users-guide) (`docs/guide-layout-panel.png`, `docs/guide-formatting.png`, taken from the public example workbook by `scripts/guide_screenshots.py`).
+
 The screenshots are of a made-up demo workbook (`docs/demo/coffee-shop.twb`, built by `scripts/make_demo_workbook.py`); `scripts/readme_screenshots.py` retakes them.
 
 It has no login, so run it on your own machine only. To share it, see [Running as a server](deployment.md) and the Limits section of the [README](https://github.com/DDSNA/py-tbparse/blob/main/README.md#limits).
