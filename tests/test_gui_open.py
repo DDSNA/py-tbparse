@@ -32,6 +32,13 @@ def _opened(page, timeout=15_000):
     )
 
 
+def _wait_recent(page, expected, timeout=10_000):
+    """The page says "Opened" before it records the path (that comes after the first table renders), so wait for it."""
+    page.wait_for_function(
+        "e => localStorage.getItem('py-tbparse:recent') === JSON.stringify(e)", arg=expected, timeout=timeout
+    )
+
+
 def test_the_file_picker_opens_a_workbook(page, wenjie_path):
     page.set_input_files("#filePick", wenjie_path)
     _opened(page)
@@ -118,6 +125,7 @@ def test_recent_files_are_remembered_opened_and_forgotten(page, gui_server, wenj
     _load(page, wenjie_path)
     _load(page, zip_twbx_path)
     page.wait_for_function("() => document.getElementById('wbName').textContent === 'test_for_zip.twbx'")
+    _wait_recent(page, [zip_twbx_path, wenjie_path])
     stored = json.loads(page.evaluate("() => localStorage.getItem('py-tbparse:recent')"))
     assert stored == [zip_twbx_path, wenjie_path], "newest first, no duplicates"
     webgui._STATE["path"] = None             # a fresh start, as when the server was started without a workbook
@@ -128,6 +136,7 @@ def test_recent_files_are_remembered_opened_and_forgotten(page, gui_server, wenj
     page.locator("#recentList .open-recent").nth(1).click()
     _opened(page)
     assert page.inner_text("#wbName") == "test_for_wenjie.twb"
+    _wait_recent(page, [wenjie_path, zip_twbx_path])
     webgui._STATE["path"] = None
     page.reload()
     page.click('#recentList .forget >> nth=0')
