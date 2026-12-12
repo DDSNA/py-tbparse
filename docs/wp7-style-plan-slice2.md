@@ -29,7 +29,7 @@ Non-goals (not done in this slice, and the guide says so):
 - Device layouts, `bitmap`/logo zones, dashboard size, `style-theme`, `document-format-change-manifest` and every
   `_.fcp.*` element (kept byte-for-byte, never read as style).
 - Installing or checking fonts, converting Power BI themes, merging or inheriting styles.
-- Template integration (`apply_template(style=)`, `template make --with-style`): stays slice 3, after owner Q8.
+- Template integration (`apply_template(style=)`, `template make --with-style`): stays slice 3, after owner Q8. Spec: [specs/wp7-3-template-with-style.md](specs/wp7-3-template-with-style.md).
 - Editing a file in place: output is always a new file (slice 1 owner decision, 2026-10-06).
 
 | Slice | Content | Status |
