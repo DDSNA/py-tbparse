@@ -39,7 +39,7 @@
   let fmt = null;                    // page of /style/formats
   let fmtQ = { text: '', offset: 0 };
   let fmtReq = 0;
-  let fmtScopes = { workbook: true, dashboards: true, sheets: false };
+  let fmtScopes = { workbook: true, dashboards: true, sheets: false, titles: false };
   let fmtForce = false;
   let fmtClash = 'skip';
   let fplan = null;                  // answer of /style/format-plan, or { error }
@@ -52,7 +52,7 @@
   function reset() {
     q = fresh(); picked = new Set(); file = null; policy = 'fail'; planOffset = 0; plan = null; page = null;
     exportName = ''; busy = false; clearTimeout(timer); req++; planReq++;
-    fmt = null; fmtQ = { text: '', offset: 0 }; fmtScopes = { workbook: true, dashboards: true, sheets: false };
+    fmt = null; fmtQ = { text: '', offset: 0 }; fmtScopes = { workbook: true, dashboards: true, sheets: false, titles: false };
     fmtForce = false; fmtClash = 'skip'; fplan = null; fplanOffset = 0; fmtName = ''; fmtReq++; fplanReq++;
   }
   function num(n) { return Number(n).toLocaleString('en-US'); }
@@ -422,13 +422,13 @@
   // ---- section 3: fonts and dashboard formats ----
   const FORMAT_GROUPS = {
     'fonts': 'Fonts', 'workbook_rules': 'Workbook rules', 'dashboard': 'Dashboard roles',
-    'dashboard_rules': 'Dashboard rules', 'sheet_defaults': 'Sheet defaults',
+    'dashboard_rules': 'Dashboard rules', 'sheet_defaults': 'Sheet defaults', 'title_runs': 'Title runs',
   };
   const FORMAT_ACTIONS = {
     'add': 'Add', 'same': 'Same, nothing to do', 'skip': 'Keep what the workbook has', 'force': 'Replace',
     'unsupported': 'Not written, not supported yet', 'no-target': 'No place for it in this workbook', 'fail': 'Clash, stops the download',
   };
-  const SCOPE_CHOICES = [['workbook', 'Workbook'], ['dashboards', 'Dashboards'], ['sheets', 'Sheets']];
+  const SCOPE_CHOICES = [['workbook', 'Workbook'], ['dashboards', 'Dashboards'], ['sheets', 'Sheets'], ['titles', 'Titles (fonts of the titles only, never their text)']];
   const HEX = /^#[0-9A-Fa-f]{6}([0-9A-Fa-f]{2})?$/;
 
   function valueCell(v) {

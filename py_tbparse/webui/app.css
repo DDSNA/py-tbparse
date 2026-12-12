@@ -674,3 +674,11 @@ button.stat:hover { border-color: var(--primary); transform: translateY(-2px); b
 .export-warn { border-left: 4px solid var(--warning, var(--danger)); }
 .export-error { margin: 0; color: var(--danger); font-weight: 600; max-width: 70ch; overflow-wrap: anywhere; }
 .export-caveats[hidden], .export-error[hidden] { display: none; }
+
+/* the optional style picker in the Templates view */
+.tpl-style { margin: var(--space-3) 0; padding: var(--space-2) var(--space-3); border: 1px solid var(--border, #c8c8c8); border-radius: 6px; }
+.tpl-style > summary { cursor: pointer; font-weight: 600; min-height: var(--target); display: flex; align-items: center; }
+.tpl-style fieldset { border: 0; margin: var(--space-2) 0; padding: 0; }
+.tpl-style legend { font-weight: 600; padding: 0; }
+.tpl-style .tpl-check-opt { display: flex; }
+.tpl-style-plan { margin-top: var(--space-2); }
