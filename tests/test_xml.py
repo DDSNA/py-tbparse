@@ -1,5 +1,8 @@
 import os
 import zipfile
+from pathlib import Path
+
+import pytest
 
 from lxml import etree
 
@@ -183,3 +186,56 @@ def test_a_server_upload_of_a_bomb_is_a_clean_400(tmp_path, monkeypatch):
         srv.shutdown()
         webgui._clear_upload()
     assert r.status == 400 and "too large when unpacked" in data
+
+
+def test_default_extract_dirs_are_unpredictable_private_and_distinct(zip_twbx_path, tmp_path, monkeypatch):
+    import shutil
+    import stat
+    import tempfile
+
+    monkeypatch.setattr(tempfile, "tempdir", str(tmp_path))     # keep the test out of the real temp dir
+    try:
+        a = extract_twb_from_twbx(zip_twbx_path)
+        b = extract_twb_from_twbx(zip_twbx_path)               # same second: the old time-stamped name collided
+        c = twbx_extract_files(zip_twbx_path)
+        d = twbx_extract_files(zip_twbx_path)
+        dirs = [a["exdir"], b["exdir"], os.path.dirname(c["out_path"].iloc[0]), os.path.dirname(d["out_path"].iloc[0])]
+        assert a["exdir"] != b["exdir"]
+        assert a["exdir"].startswith(str(tmp_path)) and os.path.basename(a["exdir"]).startswith("twbx_")
+        assert os.path.exists(b["twb_path"])
+        top = [p for p in tmp_path.iterdir() if p.name.startswith("twbx_extract_")]
+        assert len(top) == 2, "each call gets its own directory"
+        if os.name == "posix":
+            for p in [Path(a["exdir"]), Path(b["exdir"])] + top:
+                assert stat.S_IMODE(p.stat().st_mode) == 0o700
+        assert len(set(dirs)) == len(dirs)
+    finally:
+        for p in tmp_path.iterdir():
+            shutil.rmtree(p, ignore_errors=True)
+        pass
+
+
+def test_failed_default_extract_leaves_no_directory_behind(tmp_path, monkeypatch):
+    import tempfile
+
+    monkeypatch.setattr(tempfile, "tempdir", str(tmp_path))
+    bad = tmp_path / "bad.twbx"
+    with zipfile.ZipFile(bad, "w") as zf:
+        zf.writestr("readme.txt", "no workbook in here")
+    with pytest.raises(Exception):
+        extract_twb_from_twbx(str(bad))          # no .twb member: fails before any directory is made
+    # a failure after the directory exists (member cannot be extracted) must clean it up
+    ok = tmp_path / "ok.twbx"
+    with zipfile.ZipFile(ok, "w") as zf:
+        zf.writestr("a.twb", "<workbook/>")
+
+    def boom(self, member, path=None, pwd=None):
+        raise OSError("disk full")
+
+    monkeypatch.setattr(zipfile.ZipFile, "extract", boom)
+    before = {p.name for p in tmp_path.iterdir()}
+    with pytest.raises(OSError):
+        extract_twb_from_twbx(str(ok))
+    with pytest.raises(OSError):
+        twbx_extract_files(str(ok))
+    assert {p.name for p in tmp_path.iterdir()} == before
