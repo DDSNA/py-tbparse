@@ -47,6 +47,8 @@ ORPHANED = "orphaned"            # the saved choice names something the template
 TYPE_CONFLICT = "type-conflict"  # the saved choice no longer fits (column type, allowed value)
 OPTIONAL = "optional"            # a new field no sheet needs; it gets a suggestion, or stays unmapped
 NEEDS_VALUE = "needs-value"      # a new token with no default and no saved value: it must be given
+RE_APPLIED = "re-applied"        # a style py-tbparse writes again on this update (the stored one, or the one given)
+NEEDS_STYLE = "needs-style"      # the old workbook recorded a style but not its values: pass one to apply it again
 
 
 def _manifest_of(source: Union[Template, dict, str, os.PathLike, None]) -> Optional[dict]:
@@ -268,6 +270,105 @@ def _state_rows(new: dict, saved: _Saved) -> list[dict]:
     return rows
 
 
+def _short(sha) -> str:
+    return str(sha or "")[:12]
+
+
+def _style_decision(answers: dict, before: Optional[dict], new: dict, style, scopes, force, on_clash, palettes,
+                    no_style: bool, strict: bool) -> dict:
+    """What `template update` does about the style, from evidence on disk (the answers' `style` entry, the manifests'
+    baked `style` entries, the options): `{"rows": [...], "notes": [...], "apply": None | {...}}`. `apply` names what
+    `apply_template` is called with: `style` (a dict or what the caller gave), `scopes`, `force`, `on_clash`, `palettes`
+    and the `source` (`given` or `stored`). Nothing is written. With `strict` a stored style whose values do not match
+    its hash (or are not a style) raises `TemplateError`; without it the row says `needs-style`."""
+    from .style import FORMAT_SCOPES, FORMAT_CLASH_POLICIES, StyleUsageError, StyleError, _check_style
+    from .styleformat import _resolve_style
+    from .templates import stored_style_values, style_values_sha256
+
+    opts = (scopes, force, on_clash, palettes)
+    if style is None and any(v is not None for v in opts):
+        raise StyleUsageError("the style options (style_scopes, style_force, style_on_clash, style_palettes) need a style")
+    if style is not None and no_style:
+        raise StyleUsageError("a style and no_style contradict each other: give a style or drop the stored one, not both")
+    rows: list = []
+    notes: list = []
+
+    def row(change, name, old, new_, impact):
+        rows.append({"kind": "style", "datasource": "", "item": name or "", "change": change,
+                     "old": _short(old), "new": _short(new_), "impact": impact})
+
+    # a style baked into a revision comes with the template: the author's revision is authoritative
+    old_base = (before or {}).get("style") if before is not None else None
+    new_base = new.get("style")
+    if isinstance(new_base, dict) and not isinstance(old_base, dict) and before is not None:
+        row("style-added", new_base.get("name"), None, new_base.get("sha256"), AUTO_CARRY)
+    elif isinstance(new_base, dict) and isinstance(old_base, dict) and old_base.get("sha256") != new_base.get("sha256"):
+        row("style-changed", new_base.get("name"), old_base.get("sha256"), new_base.get("sha256"), AUTO_CARRY)
+    elif isinstance(old_base, dict) and not isinstance(new_base, dict):
+        row("style-removed", old_base.get("name"), old_base.get("sha256"), None, "")
+        notes.append(f'the old revision had a baked style "{old_base.get("name")}"; the new one has none')
+
+    entry = answers.get("style") if isinstance(answers.get("style"), dict) else None
+    decision = None
+    if style is not None:
+        scopes = tuple(scopes) if scopes is not None else ("workbook", "dashboards")
+        bad = [x for x in scopes if x not in FORMAT_SCOPES]
+        if bad or not scopes:
+            raise StyleError(f"unknown scope {bad[0] if bad else ''!r}; choose from {', '.join(FORMAT_SCOPES)}")
+        force, on_clash, palettes = bool(force), on_clash or "skip", bool(palettes)
+        if on_clash not in FORMAT_CLASH_POLICIES:
+            raise StyleError(f"on_clash must be one of {', '.join(FORMAT_CLASH_POLICIES)}, got {on_clash!r}")
+        if force and on_clash == "fail":
+            raise StyleUsageError("style_force and style_on_clash='fail' contradict each other: force replaces what 'fail' refuses")
+        resolved = _resolve_style(style, palettes)
+        sha = style_values_sha256(stored_style_values(resolved, palettes))
+        name = resolved.get("name")
+        if entry is not None and entry.get("sha256") == sha:
+            row("style-reapplied", name, sha, sha, RE_APPLIED)
+            notes.append(f'same style as before: "{name}" (sha256 {_short(sha)}) is applied again with the options given')
+        elif entry is not None:
+            row("style-changed", name, entry.get("sha256"), sha, RE_APPLIED)
+            notes.append(f'applying the style "{name}" (sha256 {_short(sha)}) instead of the one stored with the old workbook')
+        else:
+            row("style-added", name, None, sha, RE_APPLIED)
+        decision = {"style": resolved, "scopes": scopes, "force": force, "on_clash": on_clash, "palettes": palettes,
+                    "source": "given", "name": name, "sha256": sha}
+    elif entry is not None and no_style:
+        row("style-removed", entry.get("name"), entry.get("sha256"), None, "")
+        notes.append(f'the style "{entry.get("name")}" stored with the old workbook is not applied (--no-style)')
+    elif entry is not None:
+        values = entry.get("values")
+        problem = None
+        if not isinstance(values, dict):
+            problem = ("the old workbook recorded the style but not its values (it was made by a development build); "
+                       "pass a style to apply one")
+        else:
+            try:
+                _check_style(copy.deepcopy(values))
+            except StyleError as e:
+                problem = f"the style stored with the old workbook is not a valid style: {e}"
+            else:
+                if style_values_sha256(values) != entry.get("sha256"):
+                    problem = "the stored style does not match its hash (sha256): the values were changed after the workbook was made"
+        if problem is not None and isinstance(values, dict) and strict:
+            raise TemplateError(f'{problem}. Pass a style (--style) to apply one, or --no-style to drop it')
+        if problem is not None:
+            row("style-removed", entry.get("name"), entry.get("sha256"), None, NEEDS_STYLE)
+            notes.append(f'the style "{entry.get("name")}" cannot be applied again: {problem}')
+        else:
+            scopes_ = tuple(entry.get("scopes") or ("workbook", "dashboards"))
+            decision = {"style": values, "scopes": scopes_, "force": bool(entry.get("force")),
+                        "on_clash": entry.get("on_clash") or "skip", "palettes": bool(entry.get("palettes")),
+                        "source": "stored", "name": entry.get("name"), "sha256": entry.get("sha256")}
+            row("style-reapplied", entry.get("name"), entry.get("sha256"), entry.get("sha256"), RE_APPLIED)
+            notes.append(f're-applied the style "{entry.get("name")}" (sha256 {_short(entry.get("sha256"))}) stored with the old workbook')
+            if isinstance(new_base, dict):
+                notes.append(f'the new revision also carries the baked style "{new_base.get("name")}": its formats are '
+                             f'already in the workbook, so they are kept and the stored style fills only what they did not set'
+                             + (" (replacing, as recorded: force)" if decision["force"] else ""))
+    return {"rows": rows, "notes": notes, "apply": decision}
+
+
 def _readable_data(answers: dict, datasource: Optional[str], data):
     """The new data, for type checks: the one passed, else the file the answers name; None when unreadable."""
     if data is not None:
@@ -310,6 +411,12 @@ def template_update_report(
     workbook: Union[str, os.PathLike, dict],
     old: Union[Template, dict, PathLike, None] = None,
     data: Union[PathLike, DataSource, None] = None,
+    style=None,
+    style_scopes=None,
+    style_force=None,
+    style_on_clash=None,
+    style_palettes=None,
+    no_style: bool = False,
 ) -> pd.DataFrame:
     """What a newer template revision changes for a workbook made from an older one. Writes nothing.
 
@@ -320,9 +427,16 @@ def template_update_report(
     role, default, allowed values), `old`, `new`, and `impact` on the saved answers: `auto-carry`,
     `needs-mapping`, `orphaned`, `type-conflict`, `optional` (a new field no sheet needs), or empty. `data`
     is the new data file, read to check column types (default: the file the answers name, if it still reads).
+
+    Style rows (`kind` `style`; `change` `style-added`, `style-removed`, `style-changed`, `style-reapplied`; `impact`
+    `auto-carry` for a style baked into the new revision, `re-applied` for one `update_from_answers` writes again, and
+    `needs-style` for one the old workbook recorded without its values) come from the manifests, the answers and the
+    `style*` arguments, which mean what they do for `update_from_answers`. Nothing is planned or checked against a workbook.
     """
     new, answers, before, saved = _prepare(template, workbook, old, data)
     rows = _diff(before, new.manifest, saved)[0] if before else _state_rows(new.manifest, saved)
+    rows = rows + _style_decision(answers, before, new.manifest, style, style_scopes, style_force, style_on_clash,
+                                  style_palettes, no_style, strict=False)["rows"]
     return pd.DataFrame(rows, columns=REPORT_COLUMNS)
 
 
@@ -340,6 +454,13 @@ def update_from_answers(
     sheet: Union[str, int, None] = None,
     experimental: bool = False,
     tokens: Optional[dict[str, str]] = None,
+    style=None,
+    style_scopes=None,
+    style_force=None,
+    style_on_clash=None,
+    style_palettes=None,
+    no_style: bool = False,
+    plan_only: bool = False,
 ) -> Optional[str]:
     """Apply a newer revision of a template to the data and answers of a workbook made from an older one;
     return the new workbook's path, or None when the answers were made from exactly this template (then
@@ -370,7 +491,10 @@ def update_from_answers(
         raise TemplateError("the workbook was made from several datasources; update handles one at a time "
                             "(pass datasource=)")
     rows, renames = _diff(before, new.manifest, saved) if before else (_state_rows(new.manifest, saved), {})
-    changes = pd.DataFrame(rows, columns=REPORT_COLUMNS)
+    decision = _style_decision(answers, before, new.manifest, style, style_scopes, style_force, style_on_clash,
+                               style_palettes, no_style, strict=True)
+    changes = pd.DataFrame(rows + decision["rows"], columns=REPORT_COLUMNS)
+    report["style_notes"] = decision["notes"]
 
     carried = copy.deepcopy(answers)
     for entry in carried.get("datasources") or []:
@@ -429,14 +553,31 @@ def update_from_answers(
             + (f"; sheets that would break: {', '.join(sheets)}" if sheets else "")
             + " (map them with mapping=, or pass allow_missing)")
 
+    todo = decision["apply"]
+    style_kw: dict = {}
+    if todo is not None:
+        style_kw = dict(style=todo["style"], style_scopes=todo["scopes"], style_force=todo["force"],
+                        style_on_clash=todo["on_clash"], style_palettes=todo["palettes"])
+    if plan_only:
+        report.update(status="planned", output=None)
+        if todo is not None:
+            probe: dict = {}
+            apply_template(new, plan.data, mapping=plan.mapping, params=plan.params, datasource=plan.entry["name"],
+                           allow_missing=True, answers=carried, tokens=plan.tokens, report=probe, _dry_run=True, **style_kw)
+            report["style_plan"] = probe["style_plan"]
+        return None
+
     if output_path is None:
         src = Path(str(workbook))
         output_path = str(src.with_name(f"{src.stem}_r{new.revision}.twbx")) if src.suffix.lower() == ".twbx" \
             else default_output_path(new, plan.data)
     if not isinstance(workbook, dict) and Path(output_path).resolve() == Path(str(workbook)).resolve():
         raise OutputRefusedError(f"refusing to overwrite an input: {output_path}")
+    applied: dict = {}
     out = apply_template(new, plan.data, mapping=plan.mapping, params=plan.params, output_path=output_path,
                          datasource=plan.entry["name"], allow_missing=allow_missing, overwrite=overwrite,
-                         answers=carried, tokens=plan.tokens)
+                         answers=carried, tokens=plan.tokens, report=applied, **style_kw)
+    if todo is not None:
+        report["style"] = {**applied["style"], "source": todo["source"]}
     report["output"] = out
     return out

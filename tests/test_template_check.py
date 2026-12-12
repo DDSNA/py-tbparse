@@ -67,7 +67,7 @@ def ids(df, rule=None):
 
 
 def test_the_template_rules_have_stable_ids():
-    assert template_rule_ids() == ["T001", "T002", "T003", "T004", "T005", "T006", "T007", "T008", "T009", "T010"]
+    assert template_rule_ids() == ["T001", "T002", "T003", "T004", "T005", "T006", "T007", "T008", "T009", "T010", "T011"]
     assert "T009" not in RESERVED     # built now (issue #36); the number was reserved so it is never reused
 
 

@@ -16,6 +16,7 @@ Tableau will refuse the file (that is what `docs/verify-in-tableau.md` is for).
 
 from __future__ import annotations
 
+import copy
 import re
 import zipfile
 from typing import Iterable, Optional, Union
@@ -29,7 +30,7 @@ from .findings import Subject, finding, rule, rule_ids, rules, run_rules
 from .templates import (
     ANSWERS_NAME,
     MANIFEST_NAME,
-    MANIFEST_VERSION,
+    MANIFEST_PLAIN_VERSION,
     Template,
     _FILE_CLASSES,
     _connections,
@@ -131,7 +132,7 @@ def hard_coded_connection(s: Subject):
 def not_updatable(s: Subject):
     """A version 1 manifest, or one with no id: `template update` cannot match it."""
     m = s.template.manifest
-    if int(m.get("version") or 1) < MANIFEST_VERSION or not m.get("id"):
+    if int(m.get("version") or 1) < MANIFEST_PLAIN_VERSION or not m.get("id"):
         yield finding(s.template.name, f"manifest version {m.get('version', 1)} has no template id, so workbooks "
                                        "made from it cannot be brought up to date with `template update`")
 
@@ -314,6 +315,30 @@ def documented(s: Subject):
     source = m.get("source") or ""
     if m.get("name") in (source, source.rsplit(".", 1)[0]) and source:
         yield finding(s.template.name, f"the name is the source file's name ({source}); people will not recognise it")
+
+
+@rule("T011", SCOPE,
+      severity="error",
+      title="Stored style does not match its hash or is not a valid style",
+      fix="Make the template again with `template make --with-style` (the stored values were edited or damaged)")
+def stored_style_intact(s: Subject):
+    """A manifest `style` entry that keeps its `values` (format version 3): the values must be a valid style and their
+    sha256 must be the entry's `sha256`. A B8 entry without values is only a record and is not checked."""
+    from .style import StyleError, _check_style
+    from .templates import style_values_sha256
+
+    entry = s.template.manifest.get("style")
+    if not isinstance(entry, dict) or "values" not in entry:
+        return
+    values = entry["values"]
+    try:
+        _check_style(copy.deepcopy(values))
+    except StyleError as e:
+        yield finding(s.template.name, f"the stored style is not a valid style: {e}")
+        return
+    if style_values_sha256(values) != entry.get("sha256"):
+        yield finding(s.template.name, "the stored style does not match its hash (sha256): the values were changed after "
+                                       "the template was made")
 
 
 def rules_help() -> str:

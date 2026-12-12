@@ -48,7 +48,8 @@ from . import tokens as _tokens
 MANIFEST_NAME = "template.json"
 ANSWERS_NAME = "template-answers.json"
 TEMPLATE_FORMAT = "py-tbparse-template"
-MANIFEST_VERSION = 2   # 2 adds template id/revision and a uid per field; version 1 still loads
+MANIFEST_VERSION = 3         # the newest manifest this module reads; 1, 2 and 3 load
+MANIFEST_PLAIN_VERSION = 2   # what a template without a stored style writes: 2 adds template id/revision and a uid per field
 
 MAPPING_COLUMNS = [
     "datasource", "field", "caption", "datatype", "required", "used_by",
@@ -248,10 +249,31 @@ def resolve_carried_style(style, palettes: bool = False) -> dict:
     return _resolve_style(style, palettes)
 
 
+_VOLATILE_STYLE_KEYS = ("created", "py_tbparse_version", "sources", "description")
+
+
+def stored_style_values(resolved: dict, palettes: bool = False) -> dict:
+    """The formatting values a template or an answers file keeps: the resolved style as `style extract` writes it,
+    without what changes from run to run or names a place (`created`, `py_tbparse_version`, `sources`, `description`),
+    and with `palettes` empty unless they were applied. Formatting values only: fonts, sizes, colours, margins,
+    borders, backgrounds and the font attributes of title runs; never a title's text, a path or a credential."""
+    values = {k: copy.deepcopy(v) for k, v in resolved.items() if k not in _VOLATILE_STYLE_KEYS}
+    if not palettes:
+        values["palettes"] = []
+    return values
+
+
+def style_values_sha256(values: dict) -> str:
+    """The sha256 of the canonical JSON of stored style `values` (sorted keys, no spaces)."""
+    return hashlib.sha256(json.dumps(values, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
+                          .encode("utf-8")).hexdigest()
+
+
 def _carry_style(doc, style, scopes, force: bool, on_clash: str, palettes: bool, report: Optional[dict] = None) -> dict:
     """Write `style` onto the workbook document `doc` (changed in place) by the rules of `style apply` and return the
-    provenance entry the manifest and the answers keep (name, sha256, scopes, force, applied, skipped: no formatting
-    values and no paths). `report` gets the keys `style_doc` fills, plus `name` and `sha256`."""
+    entry the manifest and the answers keep: name, sha256, scopes, force, applied, skipped, palettes, `titles` when that
+    scope was used, and `values` (the formatting values, see `stored_style_values`; the sha256 is the hash of them).
+    `report` gets the keys `style_doc` fills, plus `name` and `sha256`."""
     from .style import StyleUsageError
     from .styleformat import _resolve_style, style_doc
 
@@ -259,15 +281,20 @@ def _carry_style(doc, style, scopes, force: bool, on_clash: str, palettes: bool,
         raise StyleUsageError("style_force and style_on_clash='fail' contradict each other: force replaces what 'fail' refuses")
     scopes = tuple(scopes)
     resolved = _resolve_style(style, palettes)
-    sha = hashlib.sha256(json.dumps(resolved, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
-                         .encode("utf-8")).hexdigest()
+    values = stored_style_values(resolved, palettes)
+    sha = style_values_sha256(values)
     rep: dict = {}
     style_doc(doc, resolved, scopes=scopes, force=force, on_clash=on_clash, palettes=palettes, report=rep)
     counts = rep["counts"].values()
     if report is not None:
         report.update(rep, name=resolved.get("name"), sha256=sha)
-    return {"name": resolved.get("name"), "sha256": sha, "scopes": list(scopes), "force": bool(force),
-            "applied": sum(c["applied"] for c in counts), "skipped": sum(c["skipped"] for c in counts)}
+    entry = {"name": resolved.get("name"), "sha256": sha, "scopes": list(scopes), "force": bool(force),
+             "applied": sum(c["applied"] for c in counts), "skipped": sum(c["skipped"] for c in counts),
+             "palettes": bool(palettes)}
+    if "titles" in scopes:
+        entry["titles"] = True
+    entry["values"] = values
+    return entry
 
 
 
@@ -314,7 +341,7 @@ def build_manifest(parser: TwbParser, name: Optional[str] = None, description: O
     declared = _token_entries(doc, tokens)
     manifest = {
         "format": TEMPLATE_FORMAT,
-        "version": MANIFEST_VERSION,
+        "version": MANIFEST_PLAIN_VERSION,
         "id": template_id or _new_id(),
         "revision": revision,
         "name": name or src.stem,
@@ -466,6 +493,7 @@ def make_template(
         _strip_extracts(doc)
     if style is not None:
         manifest["style"] = _carry_style(doc, style, style_scopes, style_force, style_on_clash, style_palettes)
+        manifest["version"] = MANIFEST_VERSION      # a stored style is format version 3; without one the manifest stays 2
     twb = etree.tostring(doc, xml_declaration=True, encoding="utf-8")
     data = _package(parser, twb, {MANIFEST_NAME: json.dumps(manifest, indent=2).encode("utf-8")},
                     keep_data=keep_data, drop=[ANSWERS_NAME])
@@ -1395,7 +1423,8 @@ def _tableau_connection(data: DataSource, local_of: dict[str, str]):
 # --------------------------------------------------------------- answers --
 
 ANSWERS_FORMAT = TEMPLATE_FORMAT + "-answers"
-ANSWERS_VERSION = 2   # 2 adds the template id/revision, per-datasource entries, profiles and a schema fingerprint
+ANSWERS_VERSION = 3         # the newest answers this module reads; 1, 2 and 3 load
+ANSWERS_PLAIN_VERSION = 2   # what answers without a stored style write: 2 adds the template id/revision, per-datasource entries, profiles and a schema fingerprint
 _CREDENTIAL_KEYS = ("password", "username", "token", "secret")
 # Keys under these hold names the user chose (parameter captions, field names): not part of the format.
 _FREE_KEYS = ("parameters", "mapping", "tokens")
@@ -1792,7 +1821,7 @@ def apply_template(
     entries = sorted(others + [this], key=lambda e: order.index(e["datasource"]) if e["datasource"] in order else len(order))
     out_answers = {
         "format": ANSWERS_FORMAT,
-        "version": ANSWERS_VERSION,
+        "version": ANSWERS_PLAIN_VERSION,
         "created": _now(),
         "created_with": f"py-tbparse {_version()}",
         "template": {"id": template.id, "revision": template.revision, "name": template.name,
@@ -1809,7 +1838,10 @@ def apply_template(
     if profile is not None:
         out_answers["profile"] = profile
     if style_entry is not None:
-        out_answers["style"] = {**style_entry, "on_clash": style_on_clash}   # a record, not an instruction
+        # the values are stored, so `template update` can apply the same style again (format version 3: an older
+        # py-tbparse refuses the file whole, with its usual "newer py-tbparse" message)
+        out_answers["style"] = {**style_entry, "on_clash": style_on_clash}
+        out_answers["version"] = ANSWERS_VERSION
     _reject_credentials(out_answers)
     twb = etree.tostring(doc, xml_declaration=True, encoding="utf-8")
     out = Path(output_path) if output_path else Path(default_output_path(template, data))
