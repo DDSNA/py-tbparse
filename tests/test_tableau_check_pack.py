@@ -21,6 +21,9 @@ FILTERING = ROOT / "tests" / "fixtures" / "public" / "filtering.twb"
 LIB_TARGET = ROOT / "tests" / "fixtures" / "library" / "target.twb"
 FORMAT_BARE = ROOT / "tests" / "fixtures" / "style" / "format-bare.twb"
 FORMAT_TARGET = ROOT / "tests" / "fixtures" / "style" / "format-target.twb"
+FORMAT_BOILERPLATE = ROOT / "tests" / "fixtures" / "style" / "format-boilerplate.twb"
+FORMAT_SHEET_HEADER = ROOT / "tests" / "fixtures" / "style" / "format-sheet-header.twb"
+FORMAT_TITLES_TARGET = ROOT / "tests" / "fixtures" / "style" / "format-titles-target.twb"
 
 # made file -> the workbook it was made from
 SOURCES = {
@@ -28,6 +31,9 @@ SOURCES = {
     "13-sanitize.twb": FILTERING, "20-sheet-copy.twb": FILTERING, "21-dashboard-copy.twb": FILTERING,
     "22-scaffold.twb": FILTERING, "30-library.twb": LIB_TARGET,
     "42-fonts.twb": FORMAT_BARE, "43-dashboard-roles.twb": FORMAT_BARE, "45-sheet-formats.twb": FORMAT_BARE, "44-fonts-keep.twb": FORMAT_TARGET, "44-fonts-force.twb": FORMAT_TARGET,
+    "47-boilerplate-keep.twb": FORMAT_BOILERPLATE, "47-boilerplate-force.twb": FORMAT_BOILERPLATE,
+    "48-sheets-keep.twb": FORMAT_SHEET_HEADER, "48-sheets-force.twb": FORMAT_SHEET_HEADER,
+    "49-title-runs.twb": FORMAT_TITLES_TARGET,
 }
 
 

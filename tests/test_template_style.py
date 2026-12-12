@@ -109,7 +109,7 @@ def test_apply_style_on_a_bare_template(tmp_path):
     assert answers["style"]["name"] == s["name"] and answers["style"]["sha256"] == s["sha256"]
     assert answers["style"]["scopes"] == ["workbook", "dashboards"] and answers["style"]["force"] is False
     assert answers["style"]["on_clash"] == "skip" and answers["style"]["applied"] == expected["add"]
-    assert answers["version"] == 2
+    assert answers["version"] == 3          # a stored style is format version 3 (slice 4); without one it stays 2
     assert not new_schema_errors(plain, out)
     assert len(validate_workbook(out)) <= len(validate_workbook(plain))
 
@@ -168,9 +168,9 @@ def test_make_template_with_style(tmp_path):
                            style=str(STYLE))
     t = load_template(styled)
     entry = t.manifest["style"]
-    assert set(entry) == {"name", "sha256", "scopes", "force", "applied", "skipped"}
+    assert set(entry) == {"name", "sha256", "scopes", "force", "applied", "skipped", "palettes", "values"}
     assert entry["applied"] == _plan_counts(TwbParser(plain))["add"]
-    assert entry["applied"] > 0 and entry["skipped"] == 0 and t.manifest["version"] == 2
+    assert entry["applied"] > 0 and entry["skipped"] == 0 and t.manifest["version"] == 3
     assert set(_plan_counts(t.parser)) == {"same"}
     # a revision made without a style does not inherit the entry; one made with a style has its own
     rev = make_template(styled, output_path=str(tmp_path / "rev.twbx"), revision_of=styled)

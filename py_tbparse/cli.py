@@ -487,6 +487,12 @@ def build_template_arg_parser() -> argparse.ArgumentParser:
     up.add_argument("--experimental", action="store_true",
                     help="allow a connection class that was never checked against a workbook Tableau wrote (see 'template targets')")
     up.add_argument("--token", "-t", action="append", default=[], metavar="NAME=VALUE", help="fill a template {{token}} (repeatable), e.g. --token customer=ACME")
+    up.add_argument("--style", metavar="STYLE",
+                    help="write this style (a .style.json, or a .twb/.twbx) onto the new workbook, in place of the style "
+                         "the old workbook kept; without it a style the old workbook was made with is applied again")
+    up.add_argument("--no-style", action="store_true",
+                    help="do not apply the style the old workbook kept (for this run only; the new workbook keeps none)")
+    _add_style_options(up)
     up.add_argument("--write", "-w", nargs="?", const="", metavar="PATH",
                     help="make the workbook (default PATH: <workbook>_r<revision>.twbx; never overwrites)")
     up.add_argument("--format", "-f", choices=["table", "csv", "json"], default="table")
@@ -579,7 +585,7 @@ def build_template_arg_parser() -> argparse.ArgumentParser:
 
 def _add_style_options(p) -> None:
     p.add_argument("--style-scope", metavar="LIST", default=None,
-                   help="workbook,dashboards,sheets (default workbook,dashboards); sheet formats only with sheets")
+                   help="workbook,dashboards,sheets,titles (default workbook,dashboards); sheet formats only with sheets, title fonts only with titles")
     p.add_argument("--style-force", action="store_true", help="replace formats the template already has (in place)")
     p.add_argument("--style-on-clash", choices=("skip", "fail"), default=None,
                    help="a format already set with another value: skip (default, keep it and say so) or fail (write nothing)")
@@ -604,6 +610,13 @@ def _style_options(ap, args, style) -> dict:
                 style_palettes=args.style_palettes)
 
 
+def _field_bound_note(counts) -> None:
+    """One stderr line when planned keys also have a format bound to a field (information only; never touched)."""
+    n = sum((counts or {}).values())
+    if n:
+        print(f"{n} key(s) also have a format bound to a field; those are not touched", file=sys.stderr)
+
+
 def _print_style_report(s: dict) -> None:
     """The lines `style apply` prints after a write, for the style part of `template apply`."""
     for scope, c in s["counts"].items():
@@ -612,6 +625,7 @@ def _print_style_report(s: dict) -> None:
     if s.get("boilerplate_kept"):
         print(f"{s['boilerplate_kept']} of the kept formats are values Tableau writes by default "
               "(margin 4, no border); --style-force replaces them", file=sys.stderr)
+    _field_bound_note(s.get("field_bound_present"))
     if s["skipped"]:
         print(f"{len(s['skipped'])} format(s) kept (the template already sets them; --style-force replaces them): "
               + ", ".join(s["skipped"]), file=sys.stderr)
@@ -739,10 +753,19 @@ def _sheet_arg(value):
 
 
 def _run_template_update(ap, args) -> int:
+    if args.no_style and args.style:
+        ap.error("--no-style and --style contradict each other: give a style or drop the stored one, not both")
+    given_opts = args.style_scope is not None or args.style_force or args.style_on_clash is not None or args.style_palettes
+    if args.style is None and given_opts:
+        ap.error("the --style-* options need --style (without it the stored style is applied again as it was recorded)")
+    style_kw: dict = {}
+    if args.style is not None:
+        style_kw = _style_options(ap, args, args.style)
+    style_kw["no_style"] = args.no_style
     t = load_template(args.template)
     report: dict = {}
     if args.write is None:
-        table = template_update_report(t, args.workbook, old=args.old, data=args.data)
+        table = template_update_report(t, args.workbook, old=args.old, data=args.data, **style_kw)
         if t.manifest_sha256 == (load_answers(args.workbook).get("template") or {}).get("manifest_sha256"):
             print("this workbook was made from exactly this template: nothing to update", file=sys.stderr)
             return int(ExitCode.OK)
@@ -755,12 +778,15 @@ def _run_template_update(ap, args) -> int:
         if (table["impact"] == "needs-value").any():
             print("new tokens need a value: pass --token NAME=VALUE (or give the token a default in the template)",
                   file=sys.stderr)
-        return int(ExitCode.OK)
+        if (table["impact"] == "needs-style").any():
+            print("the old workbook recorded a style without its values; pass --style to apply one", file=sys.stderr)
+        return _update_style_plan(ap, args, t, style_kw, table)
     try:
         out = update_from_answers(
             t, args.workbook, output_path=args.write or None, report=report, allow_missing=args.allow_missing,
             mapping=load_mapping(args.mapping) if args.mapping else None, old=args.old, data=args.data,
-            datasource=args.datasource, sheet=_sheet_arg(args.sheet), experimental=args.experimental, tokens=_token_args(ap, args.token))
+            datasource=args.datasource, sheet=_sheet_arg(args.sheet), experimental=args.experimental,
+            tokens=_token_args(ap, args.token), **style_kw)
     except TemplateError:
         if report.get("changes") is not None and len(report["changes"]):
             _write(_df_text(report["changes"], args.format), None, stream=sys.stderr)
@@ -776,7 +802,51 @@ def _run_template_update(ap, args) -> int:
                        ("saved columns that no longer fit", "conflicts")):
         if report.get(key):
             print(f"note: {label}: {', '.join(report[key])}", file=sys.stderr)
+    for note in report.get("style_notes") or []:
+        print(f"note: {note}", file=sys.stderr)
     print(f"wrote {out} (template revision {t.revision}, {len(report['changes'])} change(s))", file=sys.stderr)
+    if "style" in report:
+        _print_style_report(report["style"])
+        s = report["style"]
+        if s["unsupported"] or s["no_target"]:
+            print("not written (unsupported or no target): " + ", ".join(s["unsupported"] + s["no_target"]), file=sys.stderr)
+            return int(ExitCode.PARTIAL)
+    return int(ExitCode.OK)
+
+
+def _update_style_plan(ap, args, t, style_kw, table) -> int:
+    """`template update` without --write: when a style would be applied (the one given, or the one the old workbook
+    kept), its plan against the new workbook, built in memory. 1 when a format would fail under `--style-on-clash
+    fail`, else 0. A plan that cannot be built (a required field with no column, ...) is said, not an error."""
+    if not (table["kind"] == "style").any() or not (table.loc[table["kind"] == "style", "impact"] == "re-applied").any():
+        return int(ExitCode.OK)
+    report: dict = {}
+    try:
+        update_from_answers(t, args.workbook, report=report, allow_missing=True, old=args.old, data=args.data,
+                            mapping=load_mapping(args.mapping) if args.mapping else None, datasource=args.datasource,
+                            sheet=_sheet_arg(args.sheet), experimental=args.experimental,
+                            tokens=_token_args(ap, args.token), plan_only=True, **style_kw)
+    except TemplateError as e:
+        print(f"note: the style plan was not built: {e}", file=sys.stderr)
+        return int(ExitCode.OK)
+    for note in report.get("style_notes") or []:
+        print(f"note: {note}", file=sys.stderr)
+    plan = report.get("style_plan")
+    if plan is None:
+        return int(ExitCode.OK)
+    if args.format == "table":
+        print("\nStyle plan:")
+    _write(_df_text(plan, args.format), None)
+    kept = plan[plan["action"].isin(("skip", "fail"))]
+    _field_bound_note(plan.attrs.get("field_bound_present"))
+    if int((plan["action"] == "fail").sum()):
+        print(f"{len(kept)} format(s) already set in the new workbook with another value; --style-on-clash fail writes "
+              "nothing (--style-on-clash skip keeps them, --style-force replaces them)", file=sys.stderr)
+        return int(ExitCode.FINDING)
+    if len(kept):
+        print(f"{len(kept)} format(s) would be kept because the workbook already sets them (any existing format counts, "
+              "even Tableau's defaults); --style-force replaces them", file=sys.stderr)
+    print("style plan only, nothing written; add --write to write the workbook", file=sys.stderr)
     return int(ExitCode.OK)
 
 
@@ -851,6 +921,7 @@ def _template_style_plan(t, data, mapping, plan, datasource, args, style_kw) -> 
         print("\nStyle plan:")
     _write(_df_text(table, args.format), None)
     kept = table[table["action"].isin(("skip", "fail"))]
+    _field_bound_note(table.attrs.get("field_bound_present"))
     if int((table["action"] == "fail").sum()):
         print(f"{len(kept)} format(s) already set in the template with another value; --style-on-clash fail writes "
               "nothing (--style-on-clash skip keeps them, --style-force replaces them)", file=sys.stderr)
@@ -1152,11 +1223,11 @@ def build_style_arg_parser() -> argparse.ArgumentParser:
     sh.add_argument("--what", choices=("palettes", "formats", "all"), default="palettes",
                     help="palettes (default), formats (fonts, workbook rules, dashboard roles; no .tps) or all")
     sh.add_argument("--scope", default="workbook,dashboards", metavar="LIST",
-                    help="with --what formats on a workbook: workbook,dashboards,sheets (default workbook,dashboards)")
+                    help="with --what formats on a workbook: workbook,dashboards,sheets,titles (default workbook,dashboards)")
 
     xt = sub.add_parser(
         "extract", help="save the name-free fonts, workbook rules and dashboard zone styles of SRC as a style file",
-        description="Reads SRC (.twb or .twbx) and writes a new version 2 *.style.json. Formats bound to a field, "
+        description="Reads SRC (.twb or .twbx) and writes a new *.style.json (version 2; version 3 only when --scope titles found title run formatting). Formats bound to a field, "
                     "colour encodings, device layouts and feature-flag (_.fcp.*) elements are not read and are "
                     "counted. Nothing is invented: a workbook without such formatting gives empty sections. "
                     "Exit codes: 0 written, 4 error, 5 output exists.",
@@ -1165,7 +1236,8 @@ def build_style_arg_parser() -> argparse.ArgumentParser:
     xt.add_argument("--output", "-o", required=True, help="OUT.style.json (a new file)")
     xt.add_argument("--dashboard", metavar="NAME", help="take dashboard styles from this dashboard only")
     xt.add_argument("--scope", default="workbook,dashboards", metavar="LIST",
-                    help="workbook,dashboards,sheets (default workbook,dashboards); sheets reads every worksheet's name-free table style")
+                    help="workbook,dashboards,sheets,titles (default workbook,dashboards); sheets reads every worksheet's name-free table style; "
+                         "titles reads the font attributes of sheet and dashboard title runs (a version 3 file; the text is never read)")
     xt.add_argument("--no-palettes", action="store_true", help="leave the palettes out")
     xt.add_argument("--name", help="name stored in the style file (default: the workbook's name)")
     xt.add_argument("--overwrite", action="store_true", help="replace the output if it exists (never an input)")
@@ -1207,7 +1279,8 @@ def build_style_arg_parser() -> argparse.ArgumentParser:
     ap_apply.add_argument("style", metavar="STYLE", help="a .style.json, or a .twb/.twbx whose formatting is extracted")
     ap_apply.add_argument("target", metavar="TARGET", help=".twb or .twbx to restyle (it is not modified)")
     ap_apply.add_argument("--scope", default="workbook,dashboards", metavar="LIST",
-                     help="workbook,dashboards,sheets (default workbook,dashboards); sheet formats are written only with sheets")
+                     help="workbook,dashboards,sheets,titles (default workbook,dashboards); sheet formats are written only with sheets, "
+                          "title run fonts only with titles (they set attributes on existing title runs and never create a title or change its text)")
     ap_apply.add_argument("--dashboard", action="append", default=[], metavar="NAME", help="only this dashboard of the target (repeatable, exact name)")
     ap_apply.add_argument("--sheet", action="append", default=[], metavar="NAME", help="only this sheet of the target (repeatable, exact name)")
     ap_apply.add_argument("--on-clash", choices=("skip", "fail"), default=None,
@@ -1244,19 +1317,23 @@ def _run_style(argv: list[str]) -> int:
             if out.exists() and Path(args.source).exists() and out.resolve() == Path(args.source).resolve():
                 raise OutputRefusedError(f"refusing to overwrite the input: {out}")
             rep: dict = {}
+            scopes_read = tuple(x.strip() for x in args.scope.split(",") if x.strip())
             style = _style.extract_style(
                 args.source, dashboard=args.dashboard, palettes=not args.no_palettes, name=args.name, report=rep,
-                scopes=tuple(x.strip() for x in args.scope.split(",") if x.strip()))
+                scopes=scopes_read)
             _style.save_style(style, out, overwrite=args.overwrite)
             c = rep["counts"]
             print(f"wrote {out}", file=sys.stderr)
             print(f"read {c['fonts']} font format(s), {c['workbook_rules']} workbook rule format(s), "
                   f"{c['dashboard_roles']} dashboard role format(s), {c['dashboard_rules']} dashboard rule "
-                  f"format(s), {c['sheet_defaults']} sheet format(s), {c['palettes']} palette(s)", file=sys.stderr)
+                  f"format(s), {c['sheet_defaults']} sheet format(s), "
+                  + (f"{c['title_runs']} title run attribute(s) (names and values only, never the text), "
+                     if "titles" in scopes_read else "")
+                  + f"{c['palettes']} palette(s)", file=sys.stderr)
             print(f"not read: {c['field_skipped']} bound to a field, {c['encoding_skipped']} colour encoding(s), "
                   f"{c['fcp_skipped']} feature-flag element(s), {c['unsupported']} outside the whitelist",
                   file=sys.stderr)
-            if not any(c[k] for k in ("fonts", "workbook_rules", "dashboard_roles", "dashboard_rules", "sheet_defaults", "palettes")):
+            if not any(c[k] for k in ("fonts", "workbook_rules", "dashboard_roles", "dashboard_rules", "sheet_defaults", "title_runs", "palettes")):
                 print("nothing to extract: the workbook has no such formatting (no defaults were invented)", file=sys.stderr)
             for m in rep["mixed"]:
                 print(f"mixed (the most frequent value was kept): {m}", file=sys.stderr)
@@ -1273,6 +1350,7 @@ def _run_style(argv: list[str]) -> int:
             plan = _style.plan_style(args.target, args.style, **opts)
             print(_df_text(plan, args.format))
             kept = plan[plan["action"].isin(("skip", "fail"))]
+            _field_bound_note(plan.attrs.get("field_bound_present"))
             if int((plan["action"] == "fail").sum()):
                 print(f"{len(kept)} format(s) already set in the target with another value; --on-clash fail writes nothing "
                       "(--on-clash skip keeps them, --force replaces them)", file=sys.stderr)

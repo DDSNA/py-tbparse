@@ -364,13 +364,13 @@ Each goes through the interactive question tool when asked.
 - **Q1** Is slice 2 wanted now? Slice 1's Q3 said to decide after the Tableau check of slice 1; `docs/tableau-check.md`
   rows 40 and 41 are still "not run". [Yes for planning and for 2a and 2b, which are cheap and reversible; do not start 2c
   to 2e before at least check 40 is back, because it shows whether Tableau accepts any file we add to.]
-- **Q2** What counts as explicit? [Any present format, even Tableau's default boilerplate (`margin 4`, `border none`);
+- **Q2** (answered YES 2026-12-12, "keep as shipped"; see [specs/wp7-4-style-followups.md](specs/wp7-4-style-followups.md)) What counts as explicit? [Any present format, even Tableau's default boilerplate (`margin 4`, `border none`);
   `--force` replaces. Alternative: a short list of boilerplate values counts as "default-looking" and is overwritten by
   default; it needs a list we cannot verify, so not recommended.]
 - **Q3** Do sheet-level whitelist formats (2d) ship at all, and is `--scope sheets` opt-in? [Defer 2d until check 42 and 44
   say how rules merge; opt-in only.]
 - **Q4** Sheet and dashboard title runs (`<run fontname fontsize fontcolor>`, 111 workbooks) hold the most real fonts but sit
-  beside text that may embed field names. Copy run formatting without the text? [No in this slice; revisit with the check.]
+  beside text that may embed field names. Copy run formatting without the text? [No in this slice. Decided 2026-12-12 (slice 4, `docs/specs/wp7-4-style-followups.md`): yes, as the opt-in `titles` scope; attributes only, never text.]
 - **Q5** Whitelists: static lists in the module or read from the XSD at run time? [Static lists, with the test that
   compares them to the XSD, so the package never depends on the test schema.]
 - **Q6** Version of the style file: write v2 only when a formatting section is non-empty, or always v2 from now on?

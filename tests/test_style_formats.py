@@ -128,7 +128,9 @@ def test_v2_sections_rejected_in_v1(tmp_path):
         with pytest.raises(StyleError, match="need style version 2"):
             load_style(p)
     with pytest.raises(StyleError, match="newer"):
-        load_style(_write(tmp_path, version=3))
+        load_style(_write(tmp_path, version=4))
+    with pytest.raises(StyleError, match="title_runs need style version 3"):
+        load_style(_write(tmp_path, version=2, title_runs={"sheet": {"bold": "true"}}))
 
 
 def test_extract_fonts_and_rules():

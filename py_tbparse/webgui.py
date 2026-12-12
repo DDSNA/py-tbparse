@@ -207,7 +207,7 @@ _COPY_KEYS = {
     "/copy/clear": frozenset(),
 }
 _JSON_ROUTES = _PATH_ROUTES | frozenset(_LIBRARY_KEYS) | frozenset(_STYLE_KEYS) | frozenset(_COPY_KEYS) | frozenset({"/download-workbook", "/template/select-data", "/template/plan", "/template/apply", "/template/clear",
-                                         "/template/make", "/template/use-made"})
+                                         "/template/make", "/template/use-made", "/template/style-plan"})
 
 # Route tables for new routes: path -> handler(request_handler, parsed_query). Consulted by `_do_get` and
 # `_do_post` only AFTER the Host check (and, for POST, the Origin check), so a registered route gets the same
@@ -219,17 +219,19 @@ _POST_ROUTES: Dict[str, Callable] = {}
 _PLAN_KEYS = frozenset({"datasource", "mapping", "params", "tokens"})
 # The only keys each route accepts. Anything else (path, output_path, answers, profile, data, ...) is refused by
 # name: an answers file or profile would make the server read a file, and an output path would make it write one.
+_TPL_STYLE_KEYS = frozenset({"style", "style_scopes", "style_force", "style_on_clash"})
 _TEMPLATE_KEYS = {
     "/template/open": frozenset({"path"}),
     "/template/open-data": frozenset({"path"}),
     "/template/select-data": frozenset({"sheet", "datasource"}),
     "/template/plan": _PLAN_KEYS | {"allow_missing"},   # so "create anyway" can show what it would do
-    "/template/apply": _PLAN_KEYS | {"allow_missing", "data_path"},
-    "/template/save": _PLAN_KEYS | {"allow_missing", "data_path"},
+    "/template/apply": _PLAN_KEYS | {"allow_missing", "data_path"} | _TPL_STYLE_KEYS,
+    "/template/save": _PLAN_KEYS | {"allow_missing", "data_path"} | _TPL_STYLE_KEYS,
     "/template/clear": frozenset(),
     # make takes no path and no option that reads one: the file is named by the server, inside the session folder
-    "/template/make": frozenset({"name", "description"}),
+    "/template/make": frozenset({"name", "description"}) | _TPL_STYLE_KEYS,
     "/template/use-made": frozenset(),
+    "/template/style-plan": frozenset({"target"}) | _TPL_STYLE_KEYS | {"offset", "limit"},
 }
 MAX_NAME = 120
 MAX_DESCRIPTION = 2000
@@ -387,6 +389,93 @@ def _scrub(value, tpl=None, extra=()):
     return clean(value)
 
 
+def _style_payload_problem(payload: dict):
+    """The style options of a template request: `style` none/loaded/workbook, scopes (names), force, on_clash."""
+    if payload.get("style") not in (None, "none", "loaded", "workbook"):
+        return "'style' must be 'none', 'loaded' or 'workbook'"
+    scopes = payload.get("style_scopes")
+    if scopes is not None and (not isinstance(scopes, list) or not scopes
+                               or not all(isinstance(x, str) and x in _style.FORMAT_SCOPES for x in scopes)):
+        return f"'style_scopes' must be a list of: {', '.join(_style.FORMAT_SCOPES)}"
+    if "style_force" in payload and not isinstance(payload["style_force"], bool):
+        return "'style_force' must be true or false"
+    if payload.get("style_on_clash") not in (None,) + tuple(_style.FORMAT_CLASH_POLICIES):
+        return f"'style_on_clash' must be one of: {', '.join(_style.FORMAT_CLASH_POLICIES)}"
+    if payload.get("style_force") and payload.get("style_on_clash") == "fail":
+        return "'style_force' and 'style_on_clash' = 'fail' contradict each other: replace what 'fail' refuses, or fail, not both"
+    for key in ("offset", "limit"):
+        if key in payload and (isinstance(payload[key], bool) or not isinstance(payload[key], int)):
+            return f"{key!r} must be a whole number"
+    return None
+
+
+def _template_style_source(payload: dict):
+    """(style dict | None, scopes, force, on_clash) from a template request; raises UsageError with the page's words."""
+    choice = payload.get("style") or "none"
+    if choice == "none":
+        return None, None, False, "skip"
+    scopes = _style_scopes(payload.get("style_scopes"))
+    force = bool(payload.get("style_force"))
+    on_clash = payload.get("style_on_clash") or "skip"
+    if choice == "loaded":
+        style = _sty_state()["style"]
+        if style is None:
+            raise UsageError("Add a .style.json with formatting first.")
+        if not _has_formatting(style):
+            raise UsageError("That file holds palettes only, no formatting.")
+    else:
+        if _STATE["parser"] is None:
+            raise UsageError("Open a workbook first.")
+        style = _style.extract_style(_STATE["parser"], scopes=scopes, palettes=False)
+        if not _has_formatting(style):
+            raise UsageError("The open workbook has no formatting to copy in the chosen scopes.")
+    return style, scopes, force, on_clash
+
+
+def _template_style_state() -> dict:
+    """What the Templates view may pick a style from: the file loaded in the Styles view, the open workbook."""
+    st = _STATE["sty"]
+    loaded = None
+    if st is not None and st.get("style") is not None:
+        loaded = {"name": st["style"].get("name") or "", "has_formatting": _has_formatting(st["style"])}
+    return {"loaded": loaded, "workbook": _STATE["parser"] is not None}
+
+
+def _template_style_kw(payload: dict) -> dict:
+    style, scopes, force, on_clash = _template_style_source(payload)
+    if style is None:
+        return {}
+    return {"style": style, "style_scopes": scopes, "style_force": force, "style_on_clash": on_clash}
+
+
+def _template_style_plan(tpl, payload: dict) -> dict:
+    """The plan the style would make: against the open workbook (`target` template: what `make` bakes in) or the
+    template's own workbook (`output`: what `apply` writes onto the output). Paged, at most STYLE_PAGE rows."""
+    style, scopes, force, on_clash = _template_style_source(payload)
+    if style is None:
+        raise UsageError("Choose a style first.")
+    if payload["target"] == "template":
+        if _STATE["parser"] is None:
+            raise UsageError("Open a workbook first.")
+        parser = _STATE["parser"]
+    else:
+        if tpl is None or tpl["template"] is None:
+            raise UsageError("Open a template first.")
+        parser = tpl["template"].parser
+    plan = _style.plan_style(parser, style, scopes=scopes, force=force, on_clash=on_clash).fillna("")
+    offset, limit = _sty_page(payload, payload.get)
+    counts = {a: int(n) for a, n in plan["action"].value_counts().items()}
+    return {
+        "counts": counts, "total": int(len(plan)), "offset": offset, "limit": limit,
+        "rows": plan.iloc[offset:offset + limit].to_dict(orient="records"),
+        "blocked": bool(counts.get("fail")),
+        "boilerplate_kept": _style._boilerplate_kept(plan.to_dict(orient="records")),
+        "field_bound_present": plan.attrs.get("field_bound_present", {}),
+        "will_apply": counts.get("add", 0) + counts.get("force", 0), "warnings": _style.style_warnings(style)[:20],
+        "name": style.get("name") or "",
+    }
+
+
 def _payload_problem(route: str, payload: dict):
     """Why this JSON body is refused, or None: an unknown key (named), or a value of the wrong type."""
     allowed = _TEMPLATE_KEYS[route]
@@ -422,6 +511,11 @@ def _payload_problem(route: str, payload: dict):
         return problem
     if "allow_missing" in payload and not isinstance(payload["allow_missing"], bool):
         return "'allow_missing' must be true or false"
+    problem = _style_payload_problem(payload)
+    if problem:
+        return problem
+    if route == "/template/style-plan" and payload.get("target") not in ("template", "output"):
+        return "'target' must be 'template' or 'output'"
     data_path = payload.get("data_path")
     if data_path is not None:
         if not isinstance(data_path, str):
@@ -1313,9 +1407,12 @@ def _has_formatting(style: dict) -> bool:
     return any(style.get(k) for k in _style.FORMAT_SECTIONS)
 
 
+_FORMAT_LISTED_SCOPES = ("workbook", "dashboards", "sheets")     # what the formats list and the export read; titles are opt-in
+
+
 def _style_formats_answer(qs: dict) -> dict:
     parser = _STATE["parser"]
-    scopes = _style.FORMAT_SCOPES
+    scopes = _FORMAT_LISTED_SCOPES
     report: dict = {}
     _style.extract_style(parser, scopes=scopes, palettes=False, report=report)
     table = _style.format_table(parser, scopes=scopes).fillna("")
@@ -1363,7 +1460,7 @@ def _style_format_export(payload: dict) -> tuple[bytes, str]:
         raise UsageError("name must be text")
     if len(name) > MAX_NAME:
         raise UsageError(f"'name' is longer than {MAX_NAME} characters")
-    scopes = _style_scopes(payload.get("scopes") if "scopes" in payload else list(_style.FORMAT_SCOPES))
+    scopes = _style_scopes(payload.get("scopes") if "scopes" in payload else list(_FORMAT_LISTED_SCOPES))
     style = _style.extract_style(_STATE["parser"], scopes=scopes, name=name or None)
     text = json.dumps(style, indent=2, ensure_ascii=False, sort_keys=True) + "\n"
     return text.encode("utf-8"), _style_filename(name or _workbook_stem(), "style")
@@ -2402,6 +2499,14 @@ class Handler(BaseHTTPRequestHandler):
             self._template_make(payload)
         elif route == "/template/use-made":
             self._template_use_made()
+        elif route == "/template/style-plan":
+            tpl = _tpl_state()
+            try:
+                self._tpl_send(_template_style_plan(tpl, payload), 200, tpl)
+            except _style.StyleClashError as e:
+                self._tpl_send({"error": str(e)}, 409, tpl)
+            except (UsageError, _style.StyleError) as e:
+                self._tpl_send({"error": str(e)}, 400, tpl)
         else:
             self._template_apply(payload, save=route == "/template/save")
 
@@ -2500,6 +2605,11 @@ class Handler(BaseHTTPRequestHandler):
             self._tpl_send({"error": "This template was dropped in, so it has no folder to save beside. "
                                      "Use Download instead."}, 409, tpl)
             return
+        try:
+            style_kw = _template_style_kw(payload)
+        except (UsageError, _style.StyleError) as e:
+            self._tpl_send({"error": str(e)}, 400, tpl)
+            return
         # One apply at a time per session: a double click must not race two writes into the same folder.
         with tpl["lock"]:
             t, d = tpl["template"], tpl["data"]
@@ -2522,8 +2632,13 @@ class Handler(BaseHTTPRequestHandler):
                 return
             try:
                 result = template_gui.apply(t, d, out, data_path=data_path,
-                                            allow_missing=bool(payload.get("allow_missing")), **_plan_args(payload))
-            except (TemplateError, ValueError, FileNotFoundError) as e:
+                                            allow_missing=bool(payload.get("allow_missing")), **_plan_args(payload),
+                                            **style_kw)
+            except _style.StyleClashError as e:
+                shutil.rmtree(out, ignore_errors=True)
+                self._tpl_send({"error": str(e)}, 409, tpl)
+                return
+            except (TemplateError, ValueError, FileNotFoundError, _style.StyleError) as e:
                 shutil.rmtree(out, ignore_errors=True)
                 self._tpl_send({"error": str(e)}, 400, tpl)
                 return
@@ -2531,8 +2646,13 @@ class Handler(BaseHTTPRequestHandler):
                 shutil.rmtree(out, ignore_errors=True)
                 self._tpl_send({"error": f"could not create the workbook: {e}"}, 500, tpl)
                 return
-            tpl.update(output=result["path"], output_name=result["name"])
-            answer = {"ok": True, "name": result["name"], "size": result["size"], "report": result["report"]}
+            rep_style = result["report"].get("style")
+            out_style = ({"name": rep_style.get("name"), "sha256": str(rep_style.get("sha256") or "")[:12],
+                          "applied": len(rep_style.get("added", [])) + len(rep_style.get("forced", [])),
+                          "skipped": len(rep_style.get("skipped", []))} if isinstance(rep_style, dict) else None)
+            tpl.update(output=result["path"], output_name=result["name"], output_style=out_style)
+            answer = {"ok": True, "name": result["name"], "size": result["size"], "report": result["report"],
+                      "style": out_style}
             if save:
                 final = os.path.join(os.path.dirname(os.path.abspath(tpl["template_path"])), result["name"])
                 try:
@@ -2559,6 +2679,11 @@ class Handler(BaseHTTPRequestHandler):
             return
         label = os.path.basename(str(source).replace("\\", "/"))
         extra = [(source, label)]
+        try:
+            style_kw = _template_style_kw(payload)
+        except (UsageError, _style.StyleError) as e:
+            self._tpl_send({"error": str(e)}, 400)
+            return
         tpl = _tpl_state(create=True)
         name = (payload.get("name") or "").strip()
         description = (payload.get("description") or "").strip()
@@ -2581,11 +2706,16 @@ class Handler(BaseHTTPRequestHandler):
             try:
                 with _WARN_LOCK, warnings.catch_warnings(record=True) as caught:
                     warnings.simplefilter("always")
-                    make_template(parser, output_path=dest, name=name or None, description=description or None)
+                    make_template(parser, output_path=dest, name=name or None, description=description or None,
+                                  **style_kw)
                 notes = [str(w.message) for w in caught if issubclass(w.category, UserWarning)][:20]
                 made = load_template(dest)
                 summary = template_gui.template_summary(made, label=file_name)
-            except (TemplateError, ValueError, FileExistsError, OSError) as e:
+            except _style.StyleClashError as e:
+                shutil.rmtree(folder, ignore_errors=True)
+                self._tpl_send({"error": str(e)}, 409, tpl, extra)
+                return
+            except (TemplateError, ValueError, FileExistsError, OSError, _style.StyleError) as e:
                 shutil.rmtree(folder, ignore_errors=True)
                 self._tpl_send({"error": str(e)}, 400, tpl, extra)
                 return
@@ -2632,17 +2762,19 @@ class Handler(BaseHTTPRequestHandler):
         tpl = _tpl_state()
         if tpl is None:
             self._tpl_send({"template": None, "data": None, "sheets": None, "datasources": None, "output": None,
-                            "workbook": self._open_workbook_name(), "made": None})
+                            "workbook": self._open_workbook_name(), "made": None, "style": _template_style_state()})
             return
         output = None
         if tpl["output"] and os.path.isfile(tpl["output"]):
-            output = {"name": tpl["output_name"], "size": os.path.getsize(tpl["output"])}
+            output = {"name": tpl["output_name"], "size": os.path.getsize(tpl["output"]),
+                      "style": tpl.get("output_style")}
         made = None
         if tpl["made"] and os.path.isfile(tpl["made"]):
-            made = {"name": tpl["made_name"], "size": os.path.getsize(tpl["made"]), "template": tpl["made_summary"]}
+            made = {"name": tpl["made_name"], "size": os.path.getsize(tpl["made"]), "template": tpl["made_summary"],
+                    "style": tpl["made_summary"].get("style")}
         self._tpl_send({"template": tpl["template_summary"], "data": tpl["data_summary"], "sheets": tpl["sheets"],
                         "datasources": tpl["datasources"], "output": output, "workbook": self._open_workbook_name(),
-                        "made": made}, 200, tpl)
+                        "made": made, "style": _template_style_state()}, 200, tpl)
 
     @staticmethod
     def _open_workbook_name():

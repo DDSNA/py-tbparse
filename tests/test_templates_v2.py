@@ -80,7 +80,7 @@ def test_field_uid_depends_on_datasource_name_role_and_type_only():
 def test_a_manifest_from_the_future_is_refused(filtering, tmp_path):
     path = make_template(str(filtering))
     manifest = json.loads(zipfile.ZipFile(path).read(MANIFEST_NAME))
-    manifest["version"] = 3
+    manifest["version"] = 4
     future = tmp_path / "future.twbx"
     with zipfile.ZipFile(path) as src, zipfile.ZipFile(future, "w") as dst:
         for info in src.infolist():

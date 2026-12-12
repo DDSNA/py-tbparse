@@ -831,6 +831,6 @@ def test_the_make_section_has_names_no_sideways_scroll_and_a_sane_tab_order(gui)
         && !c.textContent.trim()).map((c) => c.outerHTML.slice(0, 80))""")
     assert unnamed == []
     order = page.evaluate("""() => [...document.querySelectorAll('#tplMake input, #tplMake textarea, #tplMake button, #tplMake a')]
-      .filter((c) => c.offsetParent !== null).map((c) => c.id)""")
+      .filter((c) => c.offsetParent !== null && !c.closest('details:not([open])')).map((c) => c.id)""")
     assert order == ["tplMakeName", "tplMakeDesc", "tplMakeBtn", "tplMadeDownload", "tplMadeUse"]
     assert page.js_errors == []

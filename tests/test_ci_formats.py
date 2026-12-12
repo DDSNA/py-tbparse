@@ -221,7 +221,7 @@ def test_template_check_formats_and_exit_codes(template, capsys):
     rc, out, _ = run_cli(["template", "check", template, "--format", "sarif", "--fail-on", "warning"], capsys)
     assert rc == 1
     run = check_sarif_structure(out, "template", len(json.loads(out)["runs"][0]["results"]))
-    assert len(run["tool"]["driver"]["rules"]) == 10
+    assert len(run["tool"]["driver"]["rules"]) == 11
     assert {r["ruleId"] for r in run["results"]} >= {"T001"}
     assert {r["locations"][0]["physicalLocation"]["artifactLocation"]["uri"] for r in run["results"]} == {Path(template).as_posix()}
 

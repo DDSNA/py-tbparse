@@ -252,7 +252,7 @@ def test_state_restores_the_cards_after_a_reload(server, tpl_file, csv_file):
     status, raw, _ = c.get("/template/state")
     assert status == 200 and json.loads(raw) == {"template": None, "data": None, "sheets": None,
                                                  "datasources": None, "output": None, "workbook": None,
-                                                 "made": None}
+                                                 "made": None, "style": {"loaded": None, "workbook": False}}
     c.upload_file("/template/upload-template", tpl_file)
     c.upload_file("/template/upload-data", csv_file)
     state = json.loads(c.get("/template/state")[1])

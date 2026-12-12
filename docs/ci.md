@@ -31,7 +31,7 @@ So a pipeline step that must not fail on warnings can write a report with `--fai
 
 ## Rule ids
 
-Rule ids are stable and never reused, so they are safe in configs and in suppression lists: `A001` to `A011` for `audit`, `T001` to `T010` for `template check`, `D001` to `D011` for `template drift` (the location of a finding is the folder or glob; the file is in the object), and for `validate`:
+Rule ids are stable and never reused, so they are safe in configs and in suppression lists: `A001` to `A011` for `audit`, `T001` to `T011` for `template check`, `D001` to `D011` for `template drift` (the location of a finding is the folder or glob; the file is in the object), and for `validate`:
 
 | Id | Severity | What it finds |
 | --- | --- | --- |

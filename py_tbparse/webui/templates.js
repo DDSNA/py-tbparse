@@ -97,6 +97,7 @@
       S.template = answer.template || null;
       S.tplDs = '';
       S.changing.template = false;
+      S.styOut.plan = null; S.styOut.error = ''; S.styOut.offset = 0;      // the plan is against this template
     } else {
       S.data = answer.data || null;
       S.sheets = answer.sheets || null;
@@ -193,6 +194,13 @@
 
   function takeMake(answer) {
     S.workbook = (answer.workbook && answer.workbook.name) || '';
+    S.sty = answer.style || {loaded: null, workbook: false};
+    // a source that is gone (workbook closed, style file cleared) falls back to None
+    [S.styMake, S.styOut].forEach((st) => {
+      if ((st.source === 'loaded' && !(S.sty.loaded && S.sty.loaded.has_formatting)) || (st.source === 'workbook' && !S.sty.workbook)) {
+        st.source = 'none'; st.plan = null; st.error = '';
+      }
+    });
     if (answer.made) S.made = {name: answer.made.name, size: answer.made.size, template: answer.made.template,
       notes: (S.made && S.made.name === answer.made.name && S.made.notes) || []};
     else S.made = null;
@@ -203,6 +211,10 @@
     try {
       takeMake(await D.fetchJSON('/template/state'));
       renderMake();
+      if (S.styOut.box && S.styOut.draw) {
+        S.styOut.draw();
+        if (S.styOut.source !== 'none') styPlan(S.styOut, 'output', () => { S.styOut.draw(); updateCreate(); });
+      }
     } catch (e) { /* the next show() asks again */ }
   }
 
@@ -1081,7 +1093,9 @@
     why.id = 'tplCreateWhy';
     const done = el('div', 'tpl-done');
     done.id = 'tplDone';
-    box.append(title, anyLabel, row, why, done);
+    const outPicker = stylePicker(S.styOut, 'tplOutSty', 'output', 'Style for this workbook (optional)', updateCreate);
+    box.append(title, anyLabel, outPicker, row, why, done);
+    if (S.styOut.source !== 'none' && !S.styOut.plan) styPlan(S.styOut, 'output', () => { S.styOut.draw(); updateCreate(); });
     Object.assign(R, {any: any, anyLabel: anyLabel, anyText: anyText, create: create, save: save, why: why, done: done});
     return box;
   }
@@ -1100,6 +1114,7 @@
     if (rv.working) why = rv.working;
     else if (rv.planError) why = 'Fix what the problems list says first.';
     else if (!plan || rv.dirty) why = 'Checking your changes …';
+    else if (styWhy(S.styOut)) why = styWhy(S.styOut);
     else if (!plan.ready) why = 'Fix the problems above first' + (missing.length && !rv.allowMissing ? ', or tick Create anyway.' : '.');
     const blocked = !!why;
     [R.create, R.save].forEach((b) => { if (b) b.disabled = blocked; });
@@ -1120,7 +1135,7 @@
   async function create_(how) {
     const rv = S.rv;
     if (rv.working || rv.dirty || !rv.plan || !rv.plan.ready) return;
-    const body = planPayload();
+    const body = Object.assign(planPayload(), styBody(S.styOut));
     if (rv.allowMissing) body.allow_missing = true;
     const kind = S.data && S.data.kind;
     if (S.place.trim() && (kind === 'csv' || kind === 'excel')) body.data_path = S.place.trim();
@@ -1149,6 +1164,175 @@
       updateCreate();
       D.fail(e);
     }
+  }
+
+  // ---- the style picker (optional): a style carried into a template, or written onto an output ----------
+
+  const STY_PAGE = 100;
+  const STY_SCOPES = [['workbook', 'Workbook'], ['dashboards', 'Dashboards'], ['sheets', 'Sheets'], ['titles', 'Titles']];
+  const STY_ACTIONS = {
+    'add': 'Add', 'same': 'Same, nothing to do', 'skip': 'Keep what the workbook has', 'force': 'Replace',
+    'unsupported': 'Not written, not supported yet', 'no-target': 'No place for it in this workbook',
+    'fail': 'Clash, stops the work',
+  };
+  const freshStyle = () => ({source: 'none', scopes: {workbook: true, dashboards: true, sheets: false, titles: false},
+    force: false, clash: 'skip', offset: 0, plan: null, error: '', seq: 0, box: null});
+  S.sty = {loaded: null, workbook: false};
+  S.styMake = freshStyle();
+  S.styOut = freshStyle();
+
+  function styScopes(st) { return STY_SCOPES.map((c) => c[0]).filter((k) => st.scopes[k]); }
+
+  // What a request carries for this picker: nothing when no style is chosen.
+  function styBody(st) {
+    if (st.source === 'none') return {};
+    return {style: st.source, style_scopes: styScopes(st), style_force: st.force, style_on_clash: st.force ? 'skip' : st.clash};
+  }
+
+  const styBlocked = (st) => st.source !== 'none' && (!styScopes(st).length || !!st.error || !st.plan || !!st.plan.blocked);
+
+  function styWhy(st) {
+    if (st.source === 'none') return '';
+    if (!styScopes(st).length) return 'Choose at least one thing to apply from the style, or choose None.';
+    if (st.error) return 'Fix the style first: ' + st.error;
+    if (!st.plan) return 'Checking the style …';
+    if (st.plan.blocked) return 'Some formats already have another value. Keep them, or replace them, to go on.';
+    return '';
+  }
+
+  async function styPlan(st, target, after) {
+    const mine = ++st.seq;
+    st.plan = null; st.error = '';
+    after();
+    if (st.source === 'none' || !styScopes(st).length) return;
+    try {
+      const answer = await postJSON('/template/style-plan', Object.assign({target: target, offset: st.offset, limit: STY_PAGE}, styBody(st)));
+      if (mine !== st.seq) return;
+      st.plan = answer;
+    } catch (e) {
+      if (mine !== st.seq) return;
+      st.error = e.message;
+    }
+    after();
+  }
+
+  function stylePicker(st, idp, target, heading, after) {
+    const box = el('details', 'tpl-style');
+    box.id = idp;
+    st.box = box;
+    const draw = (focusId) => {
+      const open = box.open;
+      box.textContent = '';
+      box.appendChild(el('summary', '', heading));
+      box.open = open;
+      const note = el('p', 'note', target === 'template'
+        ? 'The style is written into the template, so every workbook made from it starts with these formats. Only formatting is stored (fonts, margins, borders, colours), never any text. Nothing here has been opened in Tableau.'
+        : 'The style is written onto the workbook you create. Only formatting is stored, never any text. Nothing here has been opened in Tableau.');
+      box.appendChild(note);
+      const src = el('fieldset', 'tpl-style-src');
+      src.appendChild(el('legend', '', 'Take the style from'));
+      const loadedOk = !!(S.sty.loaded && S.sty.loaded.has_formatting);
+      const options = [
+        ['none', 'None', true, ''],
+        ['loaded', S.sty.loaded ? 'The style file loaded in the Styles view (' + (S.sty.loaded.name || 'unnamed') + ')' : 'The style file loaded in the Styles view',
+          loadedOk, S.sty.loaded ? (S.sty.loaded.has_formatting ? '' : 'That file holds palettes only, no formatting.') : 'Add a .style.json with formatting first.'],
+        ['workbook', 'The open workbook' + (S.workbook ? ' (' + S.workbook + ')' : ''), !!S.sty.workbook, S.sty.workbook ? '' : 'Open a workbook first.'],
+      ];
+      options.forEach(([v, label, ok, why]) => {
+        const row = el('label', 'tpl-check-opt');
+        const r = el('input'); r.type = 'radio'; r.name = idp + 'Src'; r.value = v; r.id = idp + '-' + v;
+        r.checked = st.source === v; r.disabled = !ok;
+        r.addEventListener('change', () => { st.source = v; st.offset = 0; draw(r.id); styPlan(st, target, () => { draw(); after(); }); });
+        row.append(r, el('span', '', label));
+        src.appendChild(row);
+        if (!ok && why) { const w = el('span', 'note', why); w.id = idp + '-' + v + '-why'; r.setAttribute('aria-describedby', w.id); src.appendChild(w); }
+      });
+      box.appendChild(src);
+      if (st.source !== 'none') {
+        const sc = el('fieldset', 'tpl-style-scopes');
+        sc.appendChild(el('legend', '', 'What to apply'));
+        STY_SCOPES.forEach(([k, title]) => {
+          const row = el('label', 'tpl-check-opt');
+          const c = el('input'); c.type = 'checkbox'; c.id = idp + '-scope-' + k; c.checked = !!st.scopes[k];
+          c.addEventListener('change', () => { st.scopes[k] = c.checked; st.offset = 0; draw(c.id); styPlan(st, target, () => { draw(); after(); }); });
+          row.append(c, el('span', '', title + (k === 'titles' ? ' (fonts of the titles only, never their text)' : '')));
+          sc.appendChild(row);
+        });
+        box.appendChild(sc);
+        const fr = el('label', 'tpl-check-opt');
+        const fc = el('input'); fc.type = 'checkbox'; fc.id = idp + '-force'; fc.checked = st.force;
+        fc.addEventListener('change', () => { st.force = fc.checked; st.offset = 0; draw(fc.id); styPlan(st, target, () => { draw(); after(); }); });
+        fr.append(fc, el('span', '', 'Replace formats the workbook already has (off: a format that is already set is kept, even Tableau’s defaults)'));
+        box.appendChild(fr);
+        if (!st.force) {
+          const pol = el('fieldset', 'tpl-style-clash');
+          pol.appendChild(el('legend', '', 'If a format already has another value'));
+          [['skip', 'Keep it and go on'], ['fail', 'Stop and list them']].forEach(([v, title]) => {
+            const row = el('label', 'tpl-check-opt');
+            const r = el('input'); r.type = 'radio'; r.name = idp + 'Clash'; r.value = v; r.id = idp + '-clash-' + v; r.checked = st.clash === v;
+            r.addEventListener('change', () => { st.clash = v; st.offset = 0; draw(r.id); styPlan(st, target, () => { draw(); after(); }); });
+            row.append(r, el('span', '', title)); pol.appendChild(row);
+          });
+          box.appendChild(pol);
+        }
+        const live = el('div', 'tpl-style-plan');
+        live.id = idp + '-plan';
+        live.setAttribute('aria-live', 'polite');
+        if (!styScopes(st).length) live.appendChild(el('p', 'note', 'Choose at least one thing to apply.'));
+        else if (st.error) { const e = el('p', 'tpl-err', st.error); e.id = idp + '-error'; live.appendChild(e); }
+        else if (!st.plan) live.appendChild(el('p', 'note', 'Checking …'));
+        else live.appendChild(planBlock(st, idp, target, draw, after));
+        box.appendChild(live);
+      }
+      if (focusId) { const n = document.getElementById(focusId); if (n && !n.disabled) n.focus(); }
+    };
+    st.draw = draw;
+    draw();
+    return box;
+  }
+
+  function planBlock(st, idp, target, draw, after) {
+    const p = st.plan, wrap = el('div', '');
+    const parts = [];
+    [['add', 'to add'], ['force', 'to replace'], ['same', 'already the same'], ['skip', 'kept as they are'], ['fail', 'in a clash'],
+     ['unsupported', 'not supported yet'], ['no-target', 'with no place']].forEach(([k, t]) => { if (p.counts[k]) parts.push(p.counts[k] + ' ' + t); });
+    const sum = el('p', 'tpl-ok', (p.blocked ? 'Stopped: ' : 'Plan: ') + (parts.length ? parts.join(', ') : 'nothing to apply.'));
+    sum.id = idp + '-summary';
+    wrap.appendChild(sum);
+    if (p.blocked) wrap.appendChild(el('p', 'tpl-err', 'The work stops because some formats already have another value. Choose Keep it and go on, or replace them.'));
+    if (p.boilerplate_kept) wrap.appendChild(el('p', 'note', p.boilerplate_kept + ' of the kept formats are values Tableau writes by default; replacing formats the workbook already has replaces them.'));
+    const fb = Object.values(p.field_bound_present || {}).reduce((a, b) => a + b, 0);
+    if (fb) wrap.appendChild(el('p', 'note', fb + ' key(s) also have a format bound to a field; those are not touched.'));
+    (p.warnings || []).forEach((w) => wrap.appendChild(el('p', 'note', w)));
+    const t = el('table', 'lib-table'); t.id = idp + '-table';
+    t.appendChild(el('caption', 'sr-only', 'What the style does, format by format'));
+    const hr = el('tr');
+    ['Where', 'Setting', 'Now', 'New', 'Action', 'Why'].forEach((h) => { const th = el('th', '', h); th.scope = 'col'; hr.appendChild(th); });
+    t.appendChild(el('thead')).appendChild(hr);
+    const body = el('tbody');
+    p.rows.forEach((r) => {
+      const tr = el('tr'); tr.dataset.action = r.action;
+      [r.where, r.attr, r.current === '' ? 'none' : String(r.current), String(r.new), STY_ACTIONS[r.action] || r.action, r.reason || '']
+        .forEach((v, i) => { const td = el('td', '', v); td.dataset.label = ['Where', 'Setting', 'Now', 'New', 'Action', 'Why'][i]; tr.appendChild(td); });
+      body.appendChild(tr);
+    });
+    t.appendChild(body);
+    const scroller = el('div', 'lib-table-wrap'); scroller.appendChild(t);
+    wrap.appendChild(scroller);
+    if (p.total > STY_PAGE) {
+      const pg = el('div', 'lib-pager');
+      const last = p.offset + p.rows.length;
+      const count = el('span', 'lib-count', 'Plan rows ' + (p.offset + 1) + '–' + last + ' of ' + p.total);
+      count.id = idp + '-count';
+      const mk = (id, text, label, disabled, delta) => {
+        const b = button(id, text, 'small', () => { st.offset = Math.max(0, st.offset + delta); styPlan(st, target, () => { draw(id); after(); }); });
+        b.setAttribute('aria-label', label); b.disabled = disabled; return b;
+      };
+      pg.append(count, mk(idp + '-prev', 'Previous ' + STY_PAGE, 'Previous ' + STY_PAGE + ' plan rows', p.offset === 0, -STY_PAGE),
+        mk(idp + '-next', 'Next ' + STY_PAGE, 'Next ' + STY_PAGE + ' plan rows', last >= p.total, STY_PAGE));
+      wrap.appendChild(pg);
+    }
+    return wrap;
   }
 
   // ---- make a template from the open workbook ---------------------------------------------------------
@@ -1191,14 +1375,25 @@
     desc.value = S.makeDesc;
     desc.addEventListener('input', () => { S.makeDesc = desc.value; });
     descBox.append(descLabel, desc);
+    const picker = stylePicker(S.styMake, 'tplMakeSty', 'template', 'Style for this template (optional)', updateMakeBtn);
     const row = el('div', 'tpl-actions');
     const go = button('tplMakeBtn', S.making ? 'Making the template \u2026' : 'Make template', 'primary', makeTemplate);
-    go.disabled = S.making;
+    go.disabled = S.making || styBlocked(S.styMake);
+    go.setAttribute('aria-describedby', 'tplMakeWhy');
     row.appendChild(go);
+    const why = el('p', 'note', styWhy(S.styMake));
+    why.id = 'tplMakeWhy';
     const msg = el('p', 'tpl-err', S.makeError);
     msg.id = 'tplMakeMsg';
     msg.setAttribute('role', 'alert');
-    body.append(nameBox, descBox, row, msg);
+    body.append(nameBox, descBox, picker, row, why, msg);
+    if (S.styMake.source !== 'none' && !S.styMake.plan && !S.styMake.error) styPlan(S.styMake, 'template', () => { S.styMake.draw(); updateMakeBtn(); });
+  }
+
+  function updateMakeBtn() {
+    const go = D.$('tplMakeBtn'), why = D.$('tplMakeWhy');
+    if (go) go.disabled = S.making || styBlocked(S.styMake);
+    if (why) why.textContent = styWhy(S.styMake);
   }
 
   function madeBlock(made) {
@@ -1209,6 +1404,7 @@
     const required = (t.datasources || []).reduce((n, d) => n + d.required, 0);
     box.appendChild(el('p', 'tpl-counts', D.plural(required, 'required field') + ', ' +
       D.plural((t.parameters || []).length, 'parameter') + ', ' + D.plural((t.tokens || []).length, 'token')));
+    if (t.style) box.appendChild(el('p', 'tpl-counts', 'Carries the style \u201c' + (t.style.name || 'unnamed') + '\u201d (' + D.plural(t.style.applied || 0, 'format') + (t.style.values_stored ? ', values stored' : ', values not stored') + ').'));
     const row = el('div', 'tpl-actions');
     const link = el('a', 'btn', 'Download the template');
     link.id = 'tplMadeDownload';
@@ -1235,7 +1431,7 @@
     renderMake();
     D.setStatus('Making the template \u2026', false, 'busy');
     try {
-      const payload = {description: S.makeDesc.trim()};
+      const payload = Object.assign({description: S.makeDesc.trim()}, styBody(S.styMake));
       if (S.makeName.trim()) payload.name = S.makeName.trim();
       const answer = await postJSON('/template/make', payload);
       S.made = {name: answer.name, size: answer.size, template: answer.template, notes: answer.notes || []};
