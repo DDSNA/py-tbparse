@@ -2778,8 +2778,9 @@ class Handler(BaseHTTPRequestHandler):
 
 # ---- Export of the open workbook as one zip (GET /export.zip, GET /export/info) ----
 # GET, not POST: the route takes no body, only flags in the query. It goes through the Host check like every
-# route, and a browser that says the request is cross-site (Sec-Fetch-Site), or sends a foreign Origin, is refused (no header at all, as from curl, is allowed); the zip is read by the
-# page that asked, never by another site. A POST route would need the shared body guards of the older POST chain
+# route, and a browser that says the request is not from this page or the person (Sec-Fetch-Site other than same-origin or none),
+# or sends a foreign Origin, is refused (no header at all, as from curl, is allowed). The page asks with a same-origin
+# frame navigation, not fetch(), so the browser streams the zip to disk; no other site can ask. A POST route would need the shared body guards of the older POST chain
 # (Content-Type, Content-Length, MAX_JSON_BYTES, the server-mode path refusal) and would gain nothing.
 # One export BUILDS at a time: a second request during a build gets 409 at once. The zip is built into a real temporary file (not
 # a SpooledTemporaryFile, which zipfile does not take reliably on 3.9), streamed to the client in chunks and
@@ -2845,8 +2846,19 @@ def _export_info(handler, qs: dict) -> None:
     handler._send_json({"name": name, "zip_name": default_zip_name(name), **_export_estimate(parser)})
 
 
+# The page downloads by pointing a hidden frame at /export.zip, so the browser itself saves the stream and the page
+# never holds the zip. A navigation shows no status, so the page passes a random `token`; the answer that starts the
+# zip sets a short cookie holding that token, and the page sees the cookie to know the zip is on its way. The
+# token is letters and digits only.
+_EXPORT_TOKEN = re.compile(r"[A-Za-z0-9]{8,40}\Z")
+_EXPORT_COOKIE = "tbparse-export-started"
+# Sec-Fetch-Site of a request made by this page (same-origin) or typed or bookmarked by the person (none). Anything
+# else (cross-site, and same-site: another port or subdomain of the same machine) is refused. No header: curl.
+_EXPORT_FETCH_SITES = ("", "same-origin", "none")
+
+
 def _export_zip(handler, qs: dict) -> None:
-    if (handler.headers.get("Sec-Fetch-Site", "").lower() == "cross-site"
+    if (handler.headers.get("Sec-Fetch-Site", "").strip().lower() not in _EXPORT_FETCH_SITES
             or not _origin_ok(handler.headers.get("Origin"), handler.headers.get("Host"))):
         handler._send_json({"error": "cross-origin request rejected"}, 403)   # same answer and helper as the POSTs
         return
@@ -2888,6 +2900,9 @@ def _export_zip(handler, qs: dict) -> None:
         handler.send_header("Content-Length", str(size))
         handler.send_header("Content-Disposition", _attachment(filename))
         handler.send_header("Cache-Control", "no-store")
+        token = (qs.get("token") or [""])[0]
+        if _EXPORT_TOKEN.match(token):
+            handler.send_header("Set-Cookie", f"{_EXPORT_COOKIE}={token}; Path=/; SameSite=Strict; Max-Age=120")
         handler.end_headers()
         while True:
             chunk = fh.read(_EXPORT_CHUNK)

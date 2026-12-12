@@ -16,6 +16,8 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).parent))
 from test_gui_browser import _load, _open, new_page, wait_settled  # noqa: E402,F401  (helpers and fixtures shared with the other GUI tests)
+from test_gui_a11y import failures  # noqa: E402
+from test_gui_layout_preview import THEME_IDS  # noqa: E402
 
 FIXTURE = str(Path(__file__).parent / "fixtures" / "test_for_wenjie.twb")
 
@@ -62,7 +64,9 @@ def test_download_gives_the_zip_with_the_expected_name_and_members(page, tmp_pat
     z = zipfile.ZipFile(target)
     assert z.testzip() is None and z.namelist()[-1] == "manifest.json"
     assert json.loads(z.read("manifest.json"))["options"]["sanitize"] is False
-    page.wait_for_function("() => document.getElementById('exportState').textContent.startsWith('Downloaded')")
+    page.wait_for_function("() => document.getElementById('exportState').textContent.includes('your browser is saving')")
+    assert "Downloaded" not in page.inner_text("#exportState")     # never claims the saving is finished
+    assert page.locator("#exportFrame").count() == 0
     assert page.locator("#exportGo").is_enabled()
     assert page.js_errors == []
 
@@ -110,6 +114,75 @@ def test_the_error_state_shows_the_servers_words(page):
     assert d.suggested_filename.endswith(".zip")
 
 
+def test_a_real_409_from_the_server_reaches_the_page_in_readable_form(page):
+    from py_tbparse import webgui
+
+    _export_page(page)
+    page.check("#exportConfirm")
+    assert webgui._EXPORT_LOCK.acquire(blocking=False)
+    try:
+        page.click("#exportGo")
+        page.wait_for_selector("#exportError:not([hidden])")
+        text = page.inner_text("#exportError")
+        assert text == "The export did not work: Another export is running. Try again in a moment."
+        assert page.locator("#exportFrame").count() == 0 and page.locator("#exportGo").is_enabled()
+    finally:
+        webgui._EXPORT_LOCK.release()
+    d = _download(page)
+    assert d.suggested_filename.endswith(".zip")
+
+
+def test_the_page_never_fetches_the_zip_itself(page):
+    _export_page(page)
+    page.check("#exportConfirm")
+    seen = []
+    page.on("request", lambda r: seen.append((r.resource_type, r.url)) if "/export.zip" in r.url else None)
+    _download(page)
+    assert seen and all(kind == "document" for kind, _ in seen), seen        # a frame navigation, never fetch/xhr
+    assert page.js_errors == []
+
+
+@pytest.mark.parametrize("scheme", ["light", "dark"])
+def test_error_and_started_states_pass_the_contrast_audit_in_every_theme_at_390_px(browser, gui_server, scheme):
+    from py_tbparse import webgui
+
+    pg = new_page(browser, gui_server, viewport={"width": 390, "height": 800}, color_scheme=scheme)
+    try:
+        _load(pg, FIXTURE)
+        pg.click("#exportTop")                       # the sidebar is folded away at 390 px; the top bar entry is there
+        pg.wait_for_selector("#exportPage", timeout=10_000)
+        wait_settled(pg)
+        pg.check("#exportConfirm")
+        assert webgui._EXPORT_LOCK.acquire(blocking=False)
+        try:
+            pg.click("#exportGo")
+            pg.wait_for_selector("#exportError:not([hidden])")
+        finally:
+            webgui._EXPORT_LOCK.release()
+        pg.add_style_tag(content="*, *::before, *::after { transition: none !important; animation: none !important; }")
+        bad = []
+        for step in ("error", "started"):
+            if step == "started":
+                pg.click("#exportGo")
+                pg.wait_for_function("() => document.getElementById('exportState').textContent.includes('your browser is saving')")
+            for theme in THEME_IDS:
+                pg.evaluate("([t, m]) => { const d = document.documentElement; d.dataset.theme = t; d.dataset.mode = m; d.dataset.pref = m; }", [theme, scheme])
+                bad += failures(pg, f"{step} {theme} {scheme}")
+        assert bad == []
+        assert pg.evaluate("() => document.documentElement.scrollWidth <= window.innerWidth")
+        # keyboard: the confirm box, the sanitize box and the button are reachable by Tab and show a focus ring
+        pg.focus("#exportConfirm")
+        seen = []
+        for _ in range(3):
+            pg.keyboard.press("Tab")
+            seen.append(pg.evaluate("() => document.activeElement.id"))
+        assert seen[:2] == ["exportSanitize", "exportGo"], seen
+        assert pg.evaluate("() => getComputedStyle(document.activeElement).outlineStyle") != "none"
+        assert [e for e in pg.js_errors if "409" not in e] == []     # the browser logs the 409 answer itself
+    finally:
+        pg.ctx.close()
+
+
 def test_a_5xx_answer_is_shown_without_a_server_path(page, monkeypatch):
     from py_tbparse import webgui
 
@@ -155,7 +228,7 @@ def test_top_bar_entry_is_visible_and_opens_the_page(browser, gui_server, width,
         assert gb and gb["x"] >= 0 and gb["x"] + gb["width"] <= width
         mode = pg.evaluate("() => document.documentElement.dataset.mode")
         assert mode == scheme, mode
-        assert pg.js_errors == []
+        assert [e for e in pg.js_errors if "409" not in e] == []     # the browser logs the 409 answer itself
     finally:
         pg.ctx.close()
 
@@ -221,6 +294,6 @@ def test_overview_hint_links_to_the_export_page(browser, gui_server, width, heig
             pg.wait_for_selector("#exportHint", timeout=10_000)
             wait_settled(pg)
             pg.screenshot(path=f"{shots}/export-hint-{width}-{scheme}.png")
-        assert pg.js_errors == []
+        assert [e for e in pg.js_errors if "409" not in e] == []     # the browser logs the 409 answer itself
     finally:
         pg.ctx.close()
