@@ -57,9 +57,11 @@ class StyleReadError(StyleError, InputError):
 
 
 STYLE_FORMAT = "py-tbparse-style"
-STYLE_VERSION = 2               # the newest version this module reads; 1 and 2 are accepted
+STYLE_VERSION = 3               # the newest version this module reads; 1, 2 and 3 are accepted (3 only holds `title_runs`)
+FORMATTED_VERSION = 2           # what `make_style` writes while only the four older formatting sections are filled
 PALETTE_ONLY_VERSION = 1        # what `make_style` writes while no formatting section is filled
-FORMAT_SCOPES = ("workbook", "dashboards", "sheets")
+FORMAT_SCOPES = ("workbook", "dashboards", "sheets", "titles")
+DEFAULT_FORMAT_SCOPES = ("workbook", "dashboards")     # what every command uses unless told otherwise (titles and sheets are opt-in)
 FORMAT_COLUMNS = ["source", "section", "where", "attr", "scope", "value", "note"]
 PALETTE_TYPES = ("regular", "ordered-sequential", "ordered-diverging")
 CLASH_POLICIES = ("fail", "skip", "rename", "replace")
@@ -69,7 +71,7 @@ PLAN_COLUMNS = ["name", "type", "n_colors", "action", "target_name", "reason"]
 _COLOR = re.compile(r"#[0-9A-Fa-f]{6}(?:[0-9A-Fa-f]{2})?")
 _ATTR_NAME = re.compile(r"[A-Za-z_][A-Za-z0-9_.-]*")
 _TOP_KEYS = {"format", "version", "name", "description", "created", "py_tbparse_version", "sources", "palettes"}
-FORMAT_SECTIONS = ("fonts", "workbook_rules", "dashboard", "sheet_defaults")
+FORMAT_SECTIONS = ("fonts", "workbook_rules", "dashboard", "sheet_defaults", "title_runs")
 _PALETTE_KEYS = {"name", "type", "colors", "attrs"}
 _SHOWN_BY_TABLEAU = 20          # Edit Colors shows at most 20 (help page)
 _SOURCE_SUFFIXES = (".twb", ".twbx", ".tps")
@@ -271,11 +273,14 @@ def palettes_table(source_or_palettes) -> pd.DataFrame:
 def make_style(palettes: list[dict], name: Optional[str] = None, description: Optional[str] = None,
                sources: Iterable[Union[PathLike, TwbParser]] = (), fonts: Optional[dict] = None,
                workbook_rules: Optional[list] = None, dashboard: Optional[dict] = None,
-               sheet_defaults: Optional[list] = None) -> dict:
+               sheet_defaults: Optional[list] = None, title_runs: Optional[dict] = None) -> dict:
     """A `py-tbparse-style` dict holding `palettes` and, optionally, the formatting sections (`fonts`,
-    `workbook_rules`, `dashboard`, `sheet_defaults`; shapes in docs/styles.md). It is version 1 while every
-    formatting section is empty, so palette-only files stay readable by older py-tbparse, and version 2 as soon
-    as one holds something; a version 2 dict always carries all four sections."""
+    `workbook_rules`, `dashboard`, `sheet_defaults`, `title_runs`; shapes in docs/styles.md). It is version 1 while
+    every formatting section is empty, so palette-only files stay readable by older py-tbparse, and version 2 as
+    soon as one holds something; a version 2 dict always carries the four older sections. `title_runs` (the
+    formatting attributes of title runs, never any text) makes it version 3, and only then: a file without it keeps
+    version 1 or 2, byte for byte as before, and an older py-tbparse refuses a version 3 file with its usual
+    "newer than this py-tbparse reads" message."""
     names = set()
     for p in palettes:
         reason, _ = _problem(p)
@@ -287,9 +292,12 @@ def make_style(palettes: list[dict], name: Optional[str] = None, description: Op
     sections = {"fonts": fonts or {}, "workbook_rules": workbook_rules or [],
                 "dashboard": dashboard or {}, "sheet_defaults": sheet_defaults or []}
     formatted = any(sections.values())
+    titled = bool(title_runs)
+    if titled:
+        sections["title_runs"] = title_runs
     style = {
         "format": STYLE_FORMAT,
-        "version": STYLE_VERSION if formatted else PALETTE_ONLY_VERSION,
+        "version": STYLE_VERSION if titled else (FORMATTED_VERSION if formatted else PALETTE_ONLY_VERSION),
         "name": name or "palettes",
         "description": description or "",
         "created": _templates._now(),
@@ -297,7 +305,7 @@ def make_style(palettes: list[dict], name: Optional[str] = None, description: Op
         "sources": [str(s) for s in sources],
         "palettes": [_clean(p) for p in palettes],
     }
-    if formatted:
+    if formatted or titled:
         style.update(copy.deepcopy(sections))
         _check_formats(style)
     return style
@@ -313,11 +321,13 @@ def _check_style(style) -> dict:
         raise StyleError(f"bad style version {version!r}")
     if version > STYLE_VERSION:
         raise StyleError(f"style file version {version} is newer than this py-tbparse reads (version {STYLE_VERSION})")
-    allowed = _TOP_KEYS | (set(FORMAT_SECTIONS) if version >= 2 else set())
+    older = set(FORMAT_SECTIONS) - {"title_runs"}
+    allowed = _TOP_KEYS | (older if version >= 2 else set()) | ({"title_runs"} if version >= 3 else set())
     unknown = sorted(set(style) - allowed)
     if unknown:
         late = [k for k in unknown if k in FORMAT_SECTIONS]
-        hint = f" ({', '.join(late)} need style version 2; this file says version {version})" if late else ""
+        need = 3 if late == ["title_runs"] else 2
+        hint = f" ({', '.join(late)} need style version {need}; this file says version {version})" if late else ""
         raise StyleError(f"unknown key in style file: {', '.join(unknown)}{hint}")
     palettes = style.get("palettes")
     if not isinstance(palettes, list):
@@ -774,6 +784,10 @@ ROLE_ATTRS = ("background-color", "border-color", "border-style", "border-width"
 DASHBOARD_RULE_ELEMENTS = ("dash-title", "dash-subtitle", "dash-text")
 SHEET_ELEMENTS = ("header", "label", "title", "worksheet", "cell")
 SHEET_ATTRS = FONT_ATTRS + ("background-color", "border-color", "border-style", "border-width", "text-align")
+TITLE_KINDS = ("sheet", "dashboard")
+# The `<run>` attributes a title copies (XSD `FormattedText-G`; `fontalignment` is deliberately not one of them). Only the
+# names and values of these attributes are ever read from a title: its text never is (owner decision 2026-12-12, Q4).
+TITLE_RUN_ATTRS = ("fontname", "fontsize", "fontcolor", "bold", "italic", "underline")
 FORMAT_SCOPE_ATTRS = ("rows", "cols")           # `scope` of a <format>; the XSD also allows "" (written as no scope)
 # `StyleAttribute-ST` of tests/schemas/twb_2026.2.0.xsd, copied. `field` is not an attribute name here and
 # `encoding` is not a <format>: neither can be written in a style file.
@@ -814,6 +828,8 @@ _CONTROL = re.compile(r"[\x00-\x1f\x7f]")
 _FORMAT_KEYS = {"attr", "value", "scope"}
 _RULE_KEYS = {"element", "formats"}
 _DASHBOARD_KEYS = {"background", "roles", "rules"}
+_FIELD_LOOKING = re.compile(r"<\[|\[[^\]]*\]|\{\{")      # `<[ds].[field]>`, `[ds]` and `{{token}}` never belong in a title format
+_TITLE_BOOL = ("true", "false")
 
 
 def _walk_strings(obj):
@@ -916,12 +932,56 @@ def _check_formats(style: dict) -> None:
                          "roles.root, not both")
     _check_rules("dashboard.rules", dash.get("rules", []), DASHBOARD_RULE_ELEMENTS, STYLE_ATTRIBUTES, True)
     _check_rules("sheet_defaults", style.get("sheet_defaults", []), SHEET_ELEMENTS, _sheet_attrs(), True)
+    if "title_runs" in style:
+        _check_title_runs(style["title_runs"])
+
+
+def title_value_problem(attr: str, value) -> Optional[str]:
+    """Why `value` cannot be the `attr` of a title run (None when it can): the value is formatting only, so a string
+    that looks like a field or a token, a control character, a colour that is not `#RRGGBB`, a size that is not a whole
+    number or a flag other than true or false is refused."""
+    if not isinstance(value, str) or not value.strip():
+        return "the value must be a non-empty string"
+    if _CONTROL.search(value):
+        return "the value holds a control character"
+    if _FCP in value:
+        return "a style file cannot carry feature-flag (_.fcp.*) content"
+    if _FIELD_LOOKING.search(value):
+        return "the value looks like a field reference or a token; a title format holds no text"
+    if attr == "fontcolor" and not _COLOR.fullmatch(value):
+        return "fontcolor must be #RRGGBB or #RRGGBBAA"
+    if attr == "fontsize" and not value.isdigit():
+        return "fontsize must be a whole number"
+    if attr in ("bold", "italic", "underline") and value not in _TITLE_BOOL:
+        return f"{attr} must be true or false"
+    return None
+
+
+def _check_title_runs(title_runs) -> None:
+    """Validate the `title_runs` section: `{kind: {attr: value}}` with kinds from `TITLE_KINDS` and attributes from
+    `TITLE_RUN_ATTRS`; nothing else, so a style file cannot carry the text of a title."""
+    if not isinstance(title_runs, dict):
+        raise StyleError("title_runs must be an object keyed by sheet or dashboard")
+    for kind, attrs in title_runs.items():
+        if kind not in TITLE_KINDS:
+            raise StyleError(f"title_runs: {kind!r} is not one of {', '.join(TITLE_KINDS)}")
+        if not isinstance(attrs, dict) or not attrs:
+            raise StyleError(f"title_runs.{kind}: expected an object of attributes")
+        for attr, value in attrs.items():
+            if attr not in TITLE_RUN_ATTRS:
+                raise StyleError(f"title_runs.{kind}: attribute {attr!r} is not one of {', '.join(TITLE_RUN_ATTRS)}")
+            problem = title_value_problem(attr, value)
+            if problem:
+                raise StyleError(f"title_runs.{kind}.{attr}: {problem}")
 
 
 def _style_font_families(style: dict):
     for element, attrs in (style.get("fonts") or {}).items():
         if "font-family" in attrs:
             yield f"fonts/{element}", attrs["font-family"]
+    for kind, attrs in (style.get("title_runs") or {}).items():
+        if "fontname" in attrs:
+            yield f"title_runs/{kind}", attrs["fontname"]
     groups = [("workbook_rules", style.get("workbook_rules") or []),
               ("dashboard.rules", (style.get("dashboard") or {}).get("rules") or []),
               ("sheet_defaults", style.get("sheet_defaults") or [])]
@@ -969,6 +1029,8 @@ from .styleformat import (  # noqa: E402,F401
     _dashboard_rows,
     _sheet_rows,
     _boilerplate_kept,
+    _field_bound_present,
+    _plan_frame,
     _find_formats,
     _local,
     _find_flagged_formats,

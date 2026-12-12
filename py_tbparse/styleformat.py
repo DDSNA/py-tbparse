@@ -34,6 +34,8 @@ from .style import (
     ROLE_ATTRS,
     SHEET_ELEMENTS,
     STYLE_ATTRIBUTES,
+    TITLE_KINDS,
+    TITLE_RUN_ATTRS,
     StyleClashError,
     StyleError,
     StyleUsageError,
@@ -53,6 +55,7 @@ from .style import (
     make_style,
     read_palettes,
     style_warnings,
+    title_value_problem,
 )
 
 # ------------------------------------------------------------- extraction --
@@ -121,6 +124,53 @@ def _rules_from(store: dict, rep: dict, label: str) -> list[dict]:
     return [{"element": e, "formats": f} for e, f in rules.items()]
 
 
+def _title_run_elements(db) -> list:
+    """`(zone, runs)` of the title zones in a dashboard's main layout (never device layouts), runs in document order."""
+    return [(z, z.xpath("formatted-text/run")) for z, role in _main_zones(db) if role == "title"]
+
+
+def _title_runs_from(doc, dashboard: Optional[str], rep: dict) -> dict:
+    """`{kind: {attr: modal value}}` of the title runs of the sheets and dashboards. Reads attribute names and values
+    only; a run's text is never touched. A value that is not plain formatting (a field-looking string, a colour that
+    is not a colour, ...) is left out and listed in `rep["unsupported"]`."""
+    dbs = doc.xpath("/workbook/dashboards/dashboard")
+    if dashboard is not None:
+        dbs = [d for d in dbs if d.get("name") == dashboard]
+        if not dbs:
+            have = ", ".join(sorted(d.get("name") or "" for d in doc.xpath("/workbook/dashboards/dashboard"))) or "none"
+            raise StyleError(f"no dashboard called {dashboard!r} (found: {have})")
+    seen: dict = {}
+
+    def take(kind: str, run) -> None:
+        for attr in TITLE_RUN_ATTRS:
+            value = run.get(attr)
+            if value is None:
+                continue
+            if title_value_problem(attr, value):
+                note = f"{kind} title run/{attr}"
+                if note not in rep["unsupported"]:
+                    rep["unsupported"].append(note)
+                continue
+            seen.setdefault(kind, {}).setdefault(attr, []).append(value)
+
+    for ws in doc.xpath("/workbook/worksheets/worksheet"):
+        for run in ws.xpath("layout-options/title/formatted-text/run"):
+            take("sheet", run)
+    for db in dbs:
+        for _, runs in _title_run_elements(db):
+            for run in runs:
+                take("dashboard", run)
+    out: dict = {}
+    for kind in TITLE_KINDS:
+        for attr in TITLE_RUN_ATTRS:
+            values = seen.get(kind, {}).get(attr)
+            if values:
+                if len(set(values)) > 1:
+                    rep["mixed"].append(f"titles {kind}/{attr}: " + ", ".join(dict.fromkeys(values)))
+                out.setdefault(kind, {})[attr] = _modal(values)
+    return out
+
+
 def extract_style(source: Union[str, os.PathLike, TwbParser], dashboard: Optional[str] = None,
                   scopes=("workbook", "dashboards"), palettes: bool = True, name: Optional[str] = None,
                   report: Optional[dict] = None) -> dict:
@@ -156,6 +206,7 @@ def extract_style(source: Union[str, os.PathLike, TwbParser], dashboard: Optiona
     wb_rules: list = []
     dash: dict = {}
     sheet_rules: list = []
+    title_runs: dict = {}
 
     if "workbook" in scopes:
         store: dict = {}
@@ -226,10 +277,13 @@ def extract_style(source: Union[str, os.PathLike, TwbParser], dashboard: Optiona
             _style_rules(ws.find("table/style"), SHEET_ELEMENTS, _sheet_attrs(), f"sheet {ws.get('name')}", rep, sheet_store)
         sheet_rules = _rules_from(sheet_store, rep, "sheet ")
 
+    if "titles" in scopes:
+        title_runs = _title_runs_from(doc, dashboard, rep)
+
     found = read_palettes(parser) if palettes else []
     label = _label(parser)
     style = make_style(found, name=name or Path(label).stem, sources=[label], fonts=fonts, workbook_rules=wb_rules,
-                       dashboard=dash, sheet_defaults=sheet_rules)
+                       dashboard=dash, sheet_defaults=sheet_rules, title_runs=title_runs)
     if report is not None:
         report.update(rep)
         report["counts"] = {
@@ -238,6 +292,7 @@ def extract_style(source: Union[str, os.PathLike, TwbParser], dashboard: Optiona
             "dashboard_roles": sum(len(v) for v in dash.get("roles", {}).values()) + ("background" in dash),
             "dashboard_rules": sum(len(r["formats"]) for r in dash.get("rules", [])),
             "sheet_defaults": sum(len(r["formats"]) for r in sheet_rules),
+            "title_runs": sum(len(v) for v in title_runs.values()),
             "palettes": len(found),
             "field_skipped": len(rep["field_skipped"]), "encoding_skipped": rep["encoding_skipped"],
             "fcp_skipped": rep["fcp_skipped"], "unsupported": len(rep["unsupported"]), "mixed": len(rep["mixed"]),
@@ -277,12 +332,15 @@ def _format_rows(source: str, style: dict, mixed: list[str]) -> list[dict]:
             s = f.get("scope", "")
             add("sheet_defaults", rule["element"], f["attr"], f["value"], s,
                 f"sheet {rule['element']}/{f['attr']}" + (f" ({s})" if s else ""))
+    for kind, attrs in (style.get("title_runs") or {}).items():
+        for attr, value in attrs.items():
+            add("title_runs", kind, attr, value, key=f"titles {kind}/{attr}")
     return rows
 
 
 def format_table(source_or_style, scopes=("workbook", "dashboards")) -> pd.DataFrame:
     """One row per format found (`FORMAT_COLUMNS`): `section` is `fonts`, `workbook_rules`, `dashboard` (by role;
-    the root background is attr `background-color` on `root`), `dashboard_rules` or `sheet_defaults`. Takes a
+    the root background is attr `background-color` on `root`), `dashboard_rules`, `sheet_defaults` or `title_runs` (by kind, `sheet` or `dashboard`). Takes a
     workbook (path or `TwbParser`; extracted on the fly with `scopes`, `note` says `mixed: ...` where a role had
     several values), a style dict, a `*.style.json` path, or a list of those."""
     items = source_or_style
@@ -317,7 +375,8 @@ STYLED_SUFFIX = "_styled"
 
 # Children of `<workbook>` that the XSD puts before the workbook `<style>` (WorkbookFile-CT).
 _BEFORE_STYLE = ("document-format-change-manifest", "repository-location", "preferences", "style-theme")
-# Values Tableau writes on its own (docs/wp7-style-plan-slice2.md s.2); information only, they still count as explicit.
+# Values Tableau writes on its own. Owner decision 2026-12-12 (Q2 = yes, keep as shipped): any format a target already
+# holds is explicit, whatever its value, so these are kept like every other; this set only feeds the "kept" count.
 _BOILERPLATE = frozenset(("margin 4", "border-style none", "border-width 0", "padding 0"))
 
 
@@ -462,6 +521,8 @@ def _dashboard_rows(doc, style: dict, dashboards, force: bool, on_clash: str) ->
                     if r != role:
                         continue
                     row = dict(base, where=f"{role} zone {zid}", attr=attr, current="", new=value, _zone=z_index)
+                    row["_fb"] = any(f.get("attr") == attr and f.get("field") is not None
+                                     for f in z.findall("zone-style/format"))
                     found = [f for f in z.findall("zone-style/format")
                              if f.get("attr") == attr and f.get("field") is None]
                     flagged = [] if found else _flagged_in(z, "zone-style", None, attr)
@@ -482,6 +543,7 @@ def _dashboard_rows(doc, style: dict, dashboards, force: bool, on_clash: str) ->
         for element, attr, fscope, value in rule_wants:
             row = dict(base, where=_where(element, fscope), attr=attr, current="", new=value,
                        _element=element, _fscope=fscope)
+            row["_fb"] = bool(db.xpath("style/style-rule[@element=$e]/format[@attr=$a][@field]", e=element, a=attr))
             found = [f for f in db.xpath("style/style-rule[@element=$e]/format[@attr=$a]", e=element, a=attr)
                      if f.get("field") is None and (f.get("scope") or "") == fscope]
             flagged = [] if found else _flagged_in(db, "style", "style-rule", attr, element, fscope)
@@ -525,6 +587,7 @@ def _sheet_rows(doc, style: dict, sheets, force: bool, on_clash: str) -> list:
         for element, attr, fscope, value in wants:
             row = dict(base, where=_where(element, fscope), attr=attr, current="", new=value,
                        _element=element, _fscope=fscope)
+            row["_fb"] = bool(table.xpath("style/style-rule[@element=$e]/format[@attr=$a][@field]", e=element, a=attr))
             found = [f for f in table.xpath("style/style-rule[@element=$e]/format[@attr=$a]", e=element, a=attr)
                      if f.get("field") is None and (f.get("scope") or "") == fscope]
             flagged = [] if found else _flagged_in(table, "style", "style-rule", attr, element, fscope)
@@ -547,10 +610,124 @@ def _sheet_rows(doc, style: dict, sheets, force: bool, on_clash: str) -> list:
     return rows
 
 
+def _title_wants(style: dict) -> list[tuple]:
+    """`(kind, attr, value)` for every attribute of `title_runs`, in the whitelist's order."""
+    runs = style.get("title_runs") or {}
+    return [(kind, attr, runs[kind][attr]) for kind in TITLE_KINDS if kind in runs
+            for attr in TITLE_RUN_ATTRS if attr in runs[kind]]
+
+
+def _title_row(row: dict, run, attr: str, force: bool, on_clash: str, what: str) -> None:
+    """Decide one (run, attribute) row: an attribute the run already has is explicit, whatever its value."""
+    current = run.get(attr)
+    if current is None:
+        row.update(action="add", reason=f"not in the {what}; the attribute is set, the text is not touched")
+    else:
+        _clash_row(row, current, force, on_clash, f"the {what} already has this value",
+                   f"the {what} already sets this attribute; kept (--force replaces it)")
+
+
+def _flagged_title(parent) -> bool:
+    """True when `parent` holds a feature-flagged `<_.fcp.X...formatted-text>` block (explicit, never edited)."""
+    return any(isinstance(c.tag, str) and c.tag.startswith(_FCP) and _local(c.tag) == "formatted-text" for c in parent)
+
+
+def _title_rows(doc, style: dict, dashboards, sheets, force: bool, on_clash: str) -> list:
+    """One plan row per (title, run, attribute) of `title_runs`: sheet titles (`layout-options/title`) and the title zone
+    of each dashboard's main layout. A title is never created (it would need text): a sheet with no title run and a
+    dashboard with no title zone or no run in it are `no-target`. Only attributes change; text and run order stay."""
+    wants = _title_wants(style)
+    rows: list = []
+    if not wants:
+        return rows
+    sheet_wants = [(a, v) for k, a, v in wants if k == "sheet"]
+    dash_wants = [(a, v) for k, a, v in wants if k == "dashboard"]
+    if sheet_wants:
+        for w_index, ws in enumerate(doc.xpath("/workbook/worksheets/worksheet")):
+            name = ws.get("name") or ""
+            if sheets and name not in sheets:
+                continue
+            base = {"scope": "titles", "target": name, "_tkind": "sheet", "_sheet": w_index}
+            title = ws.find("layout-options/title")
+            runs = title.xpath("formatted-text/run") if title is not None else []
+            if not runs:
+                flagged = title is not None and _flagged_title(title)
+                for attr, value in sheet_wants:
+                    row = dict(base, where="sheet title", attr=attr, current="", new=value)
+                    if flagged:
+                        row.update(action="fail" if on_clash == "fail" else "skip",
+                                   reason="the title's feature-flagged block is explicit and never edited; kept")
+                    else:
+                        row.update(action="no-target", reason="the sheet has no title run; a title is never created")
+                    rows.append(row)
+                continue
+            for i, run in enumerate(runs):
+                for attr, value in sheet_wants:
+                    row = dict(base, where=f"sheet title run {i + 1}", attr=attr, current="", new=value, _run=i)
+                    _title_row(row, run, attr, force, on_clash, "title run")
+                    rows.append(row)
+    if dash_wants:
+        for d_index, db in enumerate(doc.xpath("/workbook/dashboards/dashboard")):
+            name = db.get("name") or ""
+            if dashboards and name not in dashboards:
+                continue
+            base = {"scope": "titles", "target": name, "_tkind": "dashboard", "_dash": d_index}
+            if db.get("type") == "storyboard" or db.find("zones") is None:
+                why = "this is a storyboard, not a dashboard layout" if db.get("type") == "storyboard" else "the dashboard has no zones"
+                titles = []
+            else:
+                why = "no title zone in this dashboard"
+                titles = [(i, z, runs) for i, (z, runs) in enumerate(_title_run_elements(db))]
+            if not titles:
+                for attr, value in dash_wants:
+                    rows.append(dict(base, where="dashboard title", attr=attr, current="", new=value,
+                                     action="no-target", reason=why))
+                continue
+            main = [z for z, _ in _main_zones(db)]
+            for _, z, runs in titles:
+                zid = z.get("id") or "?"
+                z_index = main.index(z)
+                if not runs:
+                    flagged = _flagged_title(z)
+                    for attr, value in dash_wants:
+                        row = dict(base, where=f"dashboard title zone {zid}", attr=attr, current="", new=value)
+                        if flagged:
+                            row.update(action="fail" if on_clash == "fail" else "skip",
+                                       reason="the title's feature-flagged block is explicit and never edited; kept")
+                        else:
+                            row.update(action="no-target", reason="the title zone has no run; a title is never created")
+                        rows.append(row)
+                    continue
+                for i, run in enumerate(runs):
+                    for attr, value in dash_wants:
+                        row = dict(base, where=f"dashboard title zone {zid} run {i + 1}", attr=attr, current="",
+                                   new=value, _zone=z_index, _run=i)
+                        _title_row(row, run, attr, force, on_clash, "title run")
+                        rows.append(row)
+    return rows
+
+
 def _boilerplate_kept(rows) -> int:
-    """How many kept dashboard formats hold a value Tableau writes by default (information only)."""
-    return sum(1 for r in rows if r["scope"] == "dashboards" and r["action"] in ("skip", "fail")
-               and f"{r['attr']} {r['current']}" in _BOILERPLATE)
+    """How many kept formats (any scope) hold a value Tableau writes by default (information only: owner decision
+    2026-12-12, any format a target already has is explicit, so a default restyle keeps these too)."""
+    return sum(1 for r in rows if r["action"] in ("skip", "fail") and f"{r['attr']} {r['current']}" in _BOILERPLATE)
+
+
+def _field_bound_present(rows) -> dict:
+    """Per scope, how many planned keys also have a format bound to a field (or, for roles, any `field=` format of the
+    same attribute) in the target. Information only: such a format is another key and is never touched."""
+    out: dict = {}
+    for r in rows:
+        if r.get("_fb"):
+            out[r["scope"]] = out.get(r["scope"], 0) + 1
+    return out
+
+
+def _plan_frame(rows) -> pd.DataFrame:
+    """The plan table of `rows`; `.attrs["field_bound_present"]` holds the per-scope count of `_field_bound_present`."""
+    frame = pd.DataFrame(rows, columns=STYLE_PLAN_COLUMNS)
+    frame.attrs["field_bound_present"] = _field_bound_present(rows)
+    return frame
 
 
 def _find_formats(doc, element: str, attr: str, scope: str) -> list:
@@ -615,7 +792,9 @@ def _plan_formats(doc, style: dict, scopes, dashboards, sheets, force: bool, on_
         made = set()
         for element, attr, fscope, value in _workbook_wants(style):
             row = {"scope": "workbook", "target": "workbook", "where": _where(element, fscope), "attr": attr,
-                   "current": "", "new": value, "_element": element, "_fscope": fscope}
+                   "current": "", "new": value, "_element": element, "_fscope": fscope,
+                   "_fb": bool(doc.xpath("/workbook/style/style-rule[@element=$e]/format[@attr=$a][@field]",
+                                         e=element, a=attr))}
             found = _find_formats(doc, element, attr, fscope)
             if not found and flagged:
                 # the flagged block already sets it: that is an explicit format, so it is not shadowed without --force
@@ -660,6 +839,8 @@ def _plan_formats(doc, style: dict, scopes, dashboards, sheets, force: bool, on_
         rows += _dashboard_rows(doc, style, dashboards, force, on_clash)
     if "sheets" in scopes:
         rows += _sheet_rows(doc, style, sheets, force, on_clash)
+    if "titles" in scopes:
+        rows += _title_rows(doc, style, dashboards, sheets, force, on_clash)
     return rows
 
 
@@ -854,6 +1035,23 @@ def _write_sheet_rows(doc, rows: list) -> None:
         _add_child(rule, fmt)
 
 
+def _write_title_rows(doc, rows: list) -> None:
+    """Set the attributes the plan adds or forces on existing `<run>` elements; nothing else in a title changes."""
+    sheets = doc.xpath("/workbook/worksheets/worksheet")
+    dashboards = doc.xpath("/workbook/dashboards/dashboard")
+    zone_cache: dict = {}
+    for row in rows:
+        if row["scope"] != "titles" or row["action"] not in ("add", "force"):
+            continue
+        if row["_tkind"] == "sheet":
+            run = sheets[row["_sheet"]].xpath("layout-options/title/formatted-text/run")[row["_run"]]
+        else:
+            if row["_dash"] not in zone_cache:
+                zone_cache[row["_dash"]] = _main_zones(dashboards[row["_dash"]])
+            run = zone_cache[row["_dash"]][row["_zone"]][0].xpath("formatted-text/run")[row["_run"]]
+        run.set(row["attr"], row["new"])
+
+
 def _fill_format_report(report: Optional[dict], rows: list[dict], scopes, style: dict) -> None:
     if report is None:
         return
@@ -874,6 +1072,7 @@ def _fill_format_report(report: Optional[dict], rows: list[dict], scopes, style:
                          "applied": n("add") + n("force")}
     report["counts"] = counts
     report["boilerplate_kept"] = _boilerplate_kept(rows)
+    report["field_bound_present"] = {scope: _field_bound_present(rows).get(scope, 0) for scope in scopes}
 
 
 def _format_target(target):
@@ -897,7 +1096,7 @@ def plan_style(target: Union[PathLike, TwbParser], style: Union[dict, PathLike, 
     `StyleError`. `force` with `on_clash="fail"` is refused. A `.tps` target is refused (it has no formatting)."""
     parser, _ = _format_target(target)
     rows = _plan_formats(parser.xml_doc, _resolve_style(style, False), scopes, dashboards, sheets, force, on_clash)
-    return pd.DataFrame(rows, columns=STYLE_PLAN_COLUMNS)
+    return _plan_frame(rows)
 
 
 def style_doc(doc, style: Union[dict, PathLike, TwbParser], scopes=("workbook", "dashboards"), dashboards=None, sheets=None,
@@ -920,6 +1119,7 @@ def style_doc(doc, style: Union[dict, PathLike, TwbParser], scopes=("workbook", 
     _write_workbook_rows(doc, rows)
     _write_dashboard_rows(doc, rows)
     _write_sheet_rows(doc, rows)
+    _write_title_rows(doc, rows)
     pal_report: dict = {}
     if palettes:
         _add_palettes_to_doc(doc, resolved, palette_on_clash, None, pal_report)

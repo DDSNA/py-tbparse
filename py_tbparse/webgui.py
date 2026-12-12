@@ -1313,9 +1313,12 @@ def _has_formatting(style: dict) -> bool:
     return any(style.get(k) for k in _style.FORMAT_SECTIONS)
 
 
+_FORMAT_LISTED_SCOPES = ("workbook", "dashboards", "sheets")     # what the formats list and the export read; titles are opt-in
+
+
 def _style_formats_answer(qs: dict) -> dict:
     parser = _STATE["parser"]
-    scopes = _style.FORMAT_SCOPES
+    scopes = _FORMAT_LISTED_SCOPES
     report: dict = {}
     _style.extract_style(parser, scopes=scopes, palettes=False, report=report)
     table = _style.format_table(parser, scopes=scopes).fillna("")
@@ -1363,7 +1366,7 @@ def _style_format_export(payload: dict) -> tuple[bytes, str]:
         raise UsageError("name must be text")
     if len(name) > MAX_NAME:
         raise UsageError(f"'name' is longer than {MAX_NAME} characters")
-    scopes = _style_scopes(payload.get("scopes") if "scopes" in payload else list(_style.FORMAT_SCOPES))
+    scopes = _style_scopes(payload.get("scopes") if "scopes" in payload else list(_FORMAT_LISTED_SCOPES))
     style = _style.extract_style(_STATE["parser"], scopes=scopes, name=name or None)
     text = json.dumps(style, indent=2, ensure_ascii=False, sort_keys=True) + "\n"
     return text.encode("utf-8"), _style_filename(name or _workbook_stem(), "style")

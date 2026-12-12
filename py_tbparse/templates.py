@@ -1764,14 +1764,14 @@ def apply_template(
     style_entry = None
     if style is not None and _dry_run:
         from .style import StyleUsageError
-        from .styleformat import _plan_formats, _resolve_style, STYLE_PLAN_COLUMNS
+        from .styleformat import _plan_formats, _plan_frame, _resolve_style
 
         if style_force and style_on_clash == "fail":
             raise StyleUsageError("style_force and style_on_clash='fail' contradict each other")
         rows = _plan_formats(doc, _resolve_style(style, style_palettes), tuple(style_scopes), None, None,
                              style_force, style_on_clash)
         if report is not None:
-            report["style_plan"] = pd.DataFrame(rows, columns=STYLE_PLAN_COLUMNS)
+            report["style_plan"] = _plan_frame(rows)
         return ""
     if style is not None:
         style_report: dict = {}
