@@ -214,6 +214,22 @@ def palettes_from_bytes(data: bytes, filename: str) -> list[dict]:
     return [r for r in _classify(raw, label) if not r.get("_skip")]
 
 
+def style_from_bytes(data: bytes, filename: str) -> dict:
+    """The checked style dict (version 1 or 2) read from the bytes of an uploaded `*.style.json`, without touching
+    disk; pass it as `style` to `plan_style` or `build_styled`. A `.tps` holds palettes only and is refused."""
+    label = Path(filename).name
+    lower = label.lower()
+    if lower.endswith(".tps"):
+        raise StyleError("a .tps holds palettes only; use a .style.json for formatting")
+    if not lower.endswith(".style.json"):
+        raise StyleError(f"{label}: expected a .style.json file")
+    try:
+        style = json.loads(data.decode("utf-8-sig"))
+    except (UnicodeDecodeError, json.JSONDecodeError) as e:
+        raise StyleError(f"{label} is not JSON: {e}") from e
+    return _check_style(style)
+
+
 def read_palettes(source: Union[str, os.PathLike, TwbParser], report: Optional[dict] = None) -> list[dict]:
     """The usable palettes of a workbook, `Preferences.tps` or `*.style.json`, in file order, as dicts with
     `name`, `type`, `colors` (exact text) and `attrs` (every other attribute, verbatim). A palette that cannot be

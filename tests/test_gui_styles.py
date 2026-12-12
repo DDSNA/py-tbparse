@@ -244,3 +244,186 @@ def test_a_phone_gets_a_readable_page_without_sideways_scroll(browser, gui_serve
         assert pg.js_errors == []
     finally:
         pg.ctx.close()
+
+
+# ---- the Formatting card ----
+
+@pytest.fixture
+def fmt_source(tmp_path):
+    d = tmp_path / "fsrc"
+    d.mkdir()
+    path = d / "source.twb"
+    shutil.copy(STYLE / "format-source.twb", path)
+    return str(path)
+
+
+@pytest.fixture
+def fmt_target(tmp_path):
+    d = tmp_path / "ftgt"
+    d.mkdir()
+    path = d / "target.twb"
+    shutil.copy(STYLE / "format-target.twb", path)
+    return str(path)
+
+
+FORMAT_FILE = str(STYLE / "format.style.json")
+
+
+def _format_rows(page, n):
+    page.wait_for_function("n => document.querySelectorAll('#fmtTable tbody tr:not(.fmt-group)').length === n", arg=n, timeout=10_000)
+
+
+def test_formatting_card_lists_formats_one_page_at_a_time(page, fmt_source):
+    _styles(page, fmt_source)
+    page.wait_for_selector("#fmtTable", timeout=10_000)
+    first = page.locator("#fmtTable tbody tr:not(.fmt-group)").count()
+    assert 0 < first <= 100
+    assert page.locator("#fmtTable tbody tr.fmt-group").count() >= 2          # fonts, dashboard roles ...
+    # a colour shows its hex as text, not only as a chip
+    text = page.inner_text("#fmtTable")
+    assert "#F5F5F5" in text and "#1A3A5C" in text
+    assert page.locator("#fmtTable .fmt-chip").count() > 0
+    page.fill("#fmtText", "segoe")
+    page.wait_for_function("() => !document.getElementById('fmtTable').innerText.includes('#F5F5F5')", timeout=10_000)
+    assert "Segoe UI" in page.inner_text("#fmtTable")
+    assert page.js_errors == []
+
+
+def test_formatting_card_pages_a_long_list(page, fmt_source):
+    """The page never holds more than one answer: a long list is served 100 rows at a time."""
+    rows = [{"source": "w", "section": "dashboard", "where": f"role {i:03d}", "attr": "margin", "scope": "", "value": str(i), "note": ""}
+            for i in range(230)]
+
+    def fake(route):
+        from urllib.parse import parse_qs, urlparse
+        qs = parse_qs(urlparse(route.request.url).query)
+        off, lim = int(qs["offset"][0]), min(100, int(qs["limit"][0]))
+        route.fulfill(status=200, content_type="application/json", body=json.dumps(
+            {"total": 230, "matching": 230, "offset": off, "limit": lim, "rows": rows[off:off + lim], "mixed": [], "counts": {}}))
+    page.route("**/style/formats*", fake)
+    _styles(page, fmt_source)
+    _format_rows(page, 100)
+    assert "Showing 1–100 of 230" in page.inner_text("#fmtCount")
+    page.click("#fmtNext")
+    page.wait_for_function("() => document.getElementById('fmtCount').textContent.includes('101–200')", timeout=10_000)
+    _format_rows(page, 100)
+    page.click("#fmtNext")
+    _format_rows(page, 30)
+    assert page.locator("#fmtNext").is_disabled()
+    page.click("#fmtPrev")
+    _format_rows(page, 100)
+
+
+def test_formatting_plan_before_download(page, fmt_target, tmp_path):
+    before = _sha(fmt_target)
+    names = sorted(p.name for p in Path(fmt_target).parent.iterdir())
+    _styles(page, fmt_target)
+    assert page.locator("#fmtApply").count() == 0                        # nothing to apply without a file
+    page.set_input_files("#styFile", FORMAT_FILE)
+    page.wait_for_selector("#fmtPlanSummary", timeout=10_000)
+    assert page.is_checked("#fmtScope-workbook") and page.is_checked("#fmtScope-dashboards")
+    assert not page.is_checked("#fmtScope-sheets")
+    assert not page.is_checked("#fmtForce") and page.is_checked('#fmtPolicy input[value="skip"]')
+    assert page.locator("#fmtPlan tbody tr").count() > 0 and "to add" in page.inner_text("#fmtPlanSummary")
+    page.wait_for_function("() => !document.getElementById('fmtApply').disabled", timeout=10_000)
+    page.check("#fmtForce")                                              # the plan is made again, with replacements
+    page.wait_for_function("() => document.getElementById('fmtPlanSummary').textContent.includes('to replace')", timeout=10_000)
+    page.uncheck("#fmtForce")
+    page.check('#fmtPolicy input[value="fail"]')
+    page.wait_for_function("() => document.getElementById('fmtPlanSummary').dataset.blocked === 'true'", timeout=10_000)
+    assert page.is_disabled("#fmtApply")                                 # blocked: the clash is shown, not downloaded
+    page.check('#fmtPolicy input[value="skip"]')
+    page.wait_for_function("() => document.getElementById('fmtPlanSummary').dataset.blocked === 'false' && !document.getElementById('fmtApply').disabled", timeout=10_000)
+    with page.expect_download() as info:
+        page.click("#fmtApply")
+    assert info.value.suggested_filename == "target_styled.twb"
+    out = tmp_path / "saved.twb"
+    info.value.save_as(str(out))
+    assert TwbParser(str(out)) is not None
+    assert _sha(fmt_target) == before and sorted(p.name for p in Path(fmt_target).parent.iterdir()) == names
+    page.wait_for_function("() => document.getElementById('status').textContent.includes('not opened in Tableau')")
+
+
+def test_a_palette_only_file_gives_no_formatting_controls(page, fmt_target, tps):
+    _styles(page, fmt_target)
+    page.set_input_files("#styFile", tps)
+    page.wait_for_selector("#fmtNone", timeout=10_000)
+    assert page.locator("#fmtApply").count() == 0
+
+
+@pytest.mark.parametrize("scheme", ["light", "dark"])
+def test_formatting_card_contrast_in_both_themes(browser, gui_server, fmt_target, scheme):
+    pg = new_page(browser, gui_server, color_scheme=scheme, viewport={"width": 1280, "height": 900})
+    try:
+        _styles(pg, fmt_target)
+        pg.wait_for_selector("#fmtTable", timeout=10_000)
+        pg.set_input_files("#styFile", FORMAT_FILE)
+        pg.wait_for_selector("#fmtPlan", timeout=10_000)
+        settle(pg)
+        found = failures(pg, f"formatting ({scheme})")
+        pg.check('#fmtPolicy input[value="fail"]')
+        pg.wait_for_function("() => document.getElementById('fmtPlanSummary').dataset.blocked === 'true'", timeout=10_000)
+        settle(pg)
+        found += failures(pg, f"formatting ({scheme}), blocked")
+        assert found == []
+        assert pg.js_errors == []
+    finally:
+        pg.ctx.close()
+
+
+def test_formatting_card_on_a_phone(browser, gui_server, fmt_target):
+    pg = new_page(browser, gui_server, viewport={"width": 390, "height": 800})
+    try:
+        _load(pg, fmt_target)
+        pg.select_option("#tableSel", "styles")
+        pg.wait_for_selector("#fmtTable", timeout=10_000)
+        pg.set_input_files("#styFile", FORMAT_FILE)
+        pg.wait_for_selector("#fmtPlan", timeout=10_000)
+        assert pg.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
+        assert pg.evaluate("() => document.getElementById('tableWrap').scrollWidth <= document.getElementById('tableWrap').clientWidth + 1")
+        assert pg.evaluate("() => getComputedStyle(document.querySelector('#fmtPlan tbody tr')).display") == "block"
+        assert pg.is_visible("#fmtApply") and pg.is_visible("#fmtExport")
+        assert pg.js_errors == []
+    finally:
+        pg.ctx.close()
+
+
+def test_no_path_in_any_payload(page, fmt_target, tmp_path):
+    seen = []
+    page.on("request", lambda r: seen.append((r.url, r.method, r.post_data or "")) if "/style/" in r.url else None)
+    _styles(page, fmt_target)
+    page.set_input_files("#styFile", FORMAT_FILE)
+    page.wait_for_selector("#fmtPlanSummary", timeout=10_000)
+    page.check("#fmtScope-sheets")
+    page.wait_for_function("() => document.getElementById('fmtPlanSummary') !== null", timeout=10_000)
+    page.wait_for_function("() => !document.getElementById('fmtApply').disabled", timeout=10_000)
+    with page.expect_download():
+        page.click("#fmtApply")
+    with page.expect_download():
+        page.click("#fmtExport")
+    urls = [u for u, _, _ in seen]
+    assert any(u.endswith("/style/format-plan") for u in urls) and any(u.endswith("/style/format-apply") for u in urls)
+    assert any(u.endswith("/style/format-export") for u in urls)
+    for url, method, body in seen:
+        if method == "POST" and not url.endswith("/style/upload"):
+            payload = json.loads(body)
+            assert "path" not in payload and "output" not in payload, url
+
+
+def test_formatting_card_contrast_in_every_colour_theme(browser, gui_server, fmt_target):
+    from py_tbparse import webgui
+    pg = new_page(browser, gui_server, viewport={"width": 1280, "height": 900})
+    try:
+        _styles(pg, fmt_target)
+        pg.set_input_files("#styFile", FORMAT_FILE)
+        pg.wait_for_selector("#fmtPlan", timeout=10_000)
+        found = []
+        for theme in webgui.THEMES:
+            for mode in ("light", "dark"):
+                pg.evaluate("([t, m]) => { const d = document.documentElement; d.dataset.theme = t; d.dataset.mode = m; d.dataset.pref = m; }", [theme, mode])
+                settle(pg)
+                found += failures(pg, f"formatting {theme} {mode}")
+        assert found == []
+        assert pg.js_errors == []
+    finally:
+        pg.ctx.close()
