@@ -2,7 +2,7 @@
 
 Part of [py-tbparse](https://github.com/DDSNA/py-tbparse). This is the one page that says what is built, what is being built, what comes next and in which order. The other plan pages keep the designs; this page points at them and does not repeat them.
 
-Written 2026-10-22, refreshed 2026-12-11 (late) against `main` at `1671429`. Version 0.6.0 is the last release (tag `v0.6.0` at `04f53b8`, PyPI 0.6.0, GitHub release and the `Release` and `Docker publish` runs checked on 2026-12-11; the GHCR tag was not read directly). `hotfix/0.6.0` exists. Facts come from the plan pages listed below, `AGENTS.md`, `git log`, `gh pr list` and `gh issue list`.
+Written 2026-10-22, refreshed 2026-12-12 against `main` at `3bda657` (push CI green after one rerun of the `gui` job, which had failed in the Chromium install step on a 403 from packages.microsoft.com). Version 0.6.0 is the last release (tag `v0.6.0` at `04f53b8`, PyPI 0.6.0, GitHub release and the `Release` and `Docker publish` runs checked on 2026-12-11; the GHCR tag was not read directly). `hotfix/0.6.0` exists. Facts come from the plan pages listed below, `AGENTS.md`, `git log`, `gh pr list` and `gh issue list`.
 
 How to keep this page true: when a pull request merges or the owner decides something, change the row here in the same PR. For the live state use `git log`, `gh pr list` and `gh issue list`; if they disagree with this page, they win. How the work moves from spec to release: [dev-loop.md](dev-loop.md).
 
@@ -67,8 +67,8 @@ Owner decisions: build all of slice 2, one pull request per package (2026-10-16)
 | B2 | 2b: `style apply` for the workbook scope (fonts, workbook rules) | built, released in 0.5.7 (#213) | (plan) | |
 | B3 | Style the parts of a dashboard by role (title, text, filter and so on), step 2c | built, released in 0.6.0 (owner 2026-12-11, #277; schema-valid only, not opened in Tableau; Tableau check row 43) | `docs/specs/wp7-2c-dashboard-roles.md` | B2 built; owner question Q2 (what counts as explicit) |
 | B4 | Style only the sheets you pick (`--scope sheets`), step 2d | built, released in 0.6.0 (owner 2026-12-11, #279; schema-valid only, not opened in Tableau; Tableau check row 45) | `wp7-2d-sheet-whitelist.md` | B2 built (B3 recommended first); owner question Q4 (title runs) only for one test |
-| B5 | Formatting card in the app, and a test on real workbooks, step 2e | built in two stacked PRs (#281 corpus test, #282 card), open and green, held until 0.6.0 is cut; planned for 0.6.1 (owner 2026-12-11; schema-valid only, not opened in Tableau; no screen-reader pass) | `wp7-2e-corpus-and-gui.md` | B3 (and B4 if the GUI should show sheets) |
-| B6 | Docs and Tableau check rows for the formatting features (rows 43 and 45), step 2f | paused (writers wait for the Tableau check) | `wp7-2f-docs-and-tableau-check.md` | B3, B4, B5 |
+| B5 | Formatting card in the app, and a test on real workbooks, step 2e | built in two stacked PRs (#281 corpus test, #282 card), both merged into `main` (2026-12-11/12), not yet released; ships in 0.6.1 (owner 2026-12-11; schema-valid only, not opened in Tableau; no screen-reader pass) | `wp7-2e-corpus-and-gui.md` | B3 (and B4 if the GUI should show sheets) |
+| B6 | Docs and Tableau check rows for the formatting features (rows 43 and 45), step 2f | docs done and merged (#290: `docs/styles.md`, `docs/cli.md`); rows 42 to 45 already existed in the check list; not yet released; the check itself stays the owner's | `wp7-2f-docs-and-tableau-check.md` | B3, B4, B5 |
 | B7 | Turn colour ramps written inside a workbook into named palettes (slice 1b) | planned after 0.6.0 (owner 2026-11-20); needs a spec first | [wp7-style-plan.md](wp7-style-plan.md) section 7 | a spec |
 | B8 | Templates that carry a style: `apply_template(style=)` and `template make --with-style` (slice 3) | blocked | slice 2 plan, Q8 | Tableau check of slice 2 (rows 42 to 44) |
 | B9 | Your Tableau checks 40 to 44 for the style features (palettes, fonts, dashboard defaults, keep vs force) | blocked | [tableau-check.md](tableau-check.md) | the owner runs them, later, no date |
@@ -113,11 +113,11 @@ Every planned writer change (B3 to B6) adds rows to the check list; none of them
 
 | Id | Work | Status | Notes |
 | --- | --- | --- | --- |
-| B5 | Formatting card in the app and a corpus test | #281 merged; #282 being updated against `main` | schema-valid, not opened in Tableau; no screen-reader pass |
-| S1 | Bug sweep of the #276 sub-issues: #269 flaky test, #270 `_xml.py` temp names, #273 export leftovers, #272 stale strings; #271 (export zip held in the browser) is investigated, not built | in progress | one small PR each |
-| S2 | Split `style.py` into `styleformat.py` (no behaviour change) | planned, starts after B5 merges | |
-| S3 | Docs screenshots of the layout panel and the Formatting card | planned, starts after B5 merges | new script steps |
-| B6 | Docs and Tableau check rows for the formatting features (rows 43 and 45) | planned, starts after B5 merges | the check itself stays the owner's |
+| B5 | Formatting card in the app and a corpus test | merged (#281 corpus test, #282 card) | schema-valid, not opened in Tableau; no screen-reader pass |
+| S1 | Bug sweep of the #276 sub-issues: #269 flaky test, #270 `_xml.py` temp names, #273 export leftovers, #272 stale strings; #271 (export zip held in the browser) is investigated, not built | #269 flaky test fixed (#288), #270 temp dirs fixed (#289), merged; #272 nothing still stale found (no PR, issue still open); #273 owner chose a later `--live` lookup (needs a spec, not started); #271 built as a direct streaming download (#292, merged; owner 2026-12-12) | one small PR each |
+| S2 | Split `style.py` into `styleformat.py` (no behaviour change) | merged (#293); `styleformat.py` holds the extract and apply code; public names and 200-workbook outputs identical before and after | no behaviour change |
+| S3 | Docs screenshots of the layout panel and the Formatting card | merged (#291): `docs/guide-layout-panel.png`, `docs/guide-formatting.png`, `--only` option in the script | no phone-width picture |
+| B6 | Docs and Tableau check rows for the formatting features (rows 43 and 45) | merged (#290) | the check itself stays the owner's |
 | M1 | Mirror script push to the private `christmas.danserban.ro` repo fails with a hash-algorithm error | read-only diagnosis | not part of py-tbparse |
 
 ### Other open items
