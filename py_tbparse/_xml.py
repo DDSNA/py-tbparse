@@ -9,6 +9,7 @@ from __future__ import annotations
 import datetime as _dt
 import io
 import os
+import shutil
 import tempfile
 import zipfile
 from pathlib import Path
@@ -189,25 +190,30 @@ def extract_twb_from_twbx(
     manifest = twbx_list(twbx_path)
     twb_rel = _largest_twb_member(manifest)
 
-    if extract_dir is None:
-        stamp = _dt.datetime.now().strftime("%Y%m%d%H%M%S")
-        stem = Path(twbx_path).stem
-        extract_dir = os.path.join(tempfile.gettempdir(), f"twbx_{stem}_{stamp}")
-
+    made_dir = extract_dir is None
+    if made_dir:
+        # mkdtemp: an unpredictable name, created private (0700) in one step, so another user
+        # on a shared machine cannot pre-create or swap the directory.
+        extract_dir = tempfile.mkdtemp(prefix=f"twbx_{Path(twbx_path).stem}_")
     extract_dir = os.fspath(extract_dir)
-    os.makedirs(extract_dir, exist_ok=True)
-    with zipfile.ZipFile(twbx_path) as zf:
-        check_package(zf)
-        if extract_all:
-            zf.extractall(extract_dir)
-        # extract() sanitizes '..'/absolute segments out of `name` before
-        # writing, and returns the *actual* destination path -- computing
-        # it ourselves via os.path.join(extract_dir, twb_rel) would
-        # silently diverge from where the file really landed for a member
-        # name like "../../evil.twb". Calling it again when extract_all
-        # already wrote this same member is redundant I/O but harmless
-        # (identical bytes), and keeps this one code path authoritative.
-        twb_path = zf.extract(twb_rel, extract_dir)
+    try:
+        os.makedirs(extract_dir, exist_ok=True)
+        with zipfile.ZipFile(twbx_path) as zf:
+            check_package(zf)
+            if extract_all:
+                zf.extractall(extract_dir)
+            # extract() sanitizes '..'/absolute segments out of `name` before
+            # writing, and returns the *actual* destination path -- computing
+            # it ourselves via os.path.join(extract_dir, twb_rel) would
+            # silently diverge from where the file really landed for a member
+            # name like "../../evil.twb". Calling it again when extract_all
+            # already wrote this same member is redundant I/O but harmless
+            # (identical bytes), and keeps this one code path authoritative.
+            twb_path = zf.extract(twb_rel, extract_dir)
+    except BaseException:
+        if made_dir:                       # do not leave a half-filled directory we created behind
+            shutil.rmtree(extract_dir, ignore_errors=True)
+        raise
 
     return {
         "twb_path": twb_path,
@@ -243,18 +249,22 @@ def twbx_extract_files(
     if sel.empty:
         return pd.DataFrame(columns=["name", "out_path", "type"])
 
-    if exdir is None:
-        stamp = _dt.datetime.now().strftime("%Y%m%d%H%M%S")
-        exdir = os.path.join(tempfile.gettempdir(), f"twbx_extract_{stamp}")
+    made_dir = exdir is None
+    if made_dir:
+        exdir = tempfile.mkdtemp(prefix="twbx_extract_")   # unpredictable and private, see extract_twb_from_twbx()
     exdir = os.fspath(exdir)
-    os.makedirs(exdir, exist_ok=True)
-
-    with zipfile.ZipFile(twbx_path) as zf:
-        check_package(zf)
-        # extract() returns the sanitized destination path -- see the
-        # comment in extract_twb_from_twbx() for why os.path.join(exdir, n)
-        # would diverge from it for a member name containing '..'.
-        out_paths = [zf.extract(name, exdir) for name in sel["name"]]
+    try:
+        os.makedirs(exdir, exist_ok=True)
+        with zipfile.ZipFile(twbx_path) as zf:
+            check_package(zf)
+            # extract() returns the sanitized destination path -- see the
+            # comment in extract_twb_from_twbx() for why os.path.join(exdir, n)
+            # would diverge from it for a member name containing '..'.
+            out_paths = [zf.extract(name, exdir) for name in sel["name"]]
+    except BaseException:
+        if made_dir:
+            shutil.rmtree(exdir, ignore_errors=True)
+        raise
 
     return pd.DataFrame(
         {
