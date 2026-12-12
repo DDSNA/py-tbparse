@@ -21,6 +21,7 @@ from typing import Optional, Union
 import pandas as pd
 
 from .errors import OutputRefusedError
+from .parser import TwbParser
 from ._xml import PathLike
 from .templates import (
     DataSource,
@@ -411,7 +412,7 @@ def template_update_report(
     workbook: Union[str, os.PathLike, dict],
     old: Union[Template, dict, PathLike, None] = None,
     data: Union[PathLike, DataSource, None] = None,
-    style=None,
+    style: Union[dict, PathLike, TwbParser, None] = None,
     style_scopes=None,
     style_force=None,
     style_on_clash=None,
@@ -454,7 +455,7 @@ def update_from_answers(
     sheet: Union[str, int, None] = None,
     experimental: bool = False,
     tokens: Optional[dict[str, str]] = None,
-    style=None,
+    style: Union[dict, PathLike, TwbParser, None] = None,
     style_scopes=None,
     style_force=None,
     style_on_clash=None,

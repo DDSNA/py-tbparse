@@ -76,7 +76,8 @@ def test_templates_js_is_served_and_defines_the_view(server):  # noqa: F811
     routes = set(re.findall(r"'(/template/[a-z-]+)'", js))
     assert routes == {"/template/state", "/template/upload-template", "/template/upload-data", "/template/open",
                       "/template/open-data", "/template/select-data", "/template/plan", "/template/apply",
-                      "/template/save", "/template/output", "/template/make", "/template/use-made", "/template/made"}
+                      "/template/save", "/template/output", "/template/make", "/template/use-made", "/template/made",
+                      "/template/style-plan"}
 
 
 def test_templates_js_keeps_to_the_page_rules(server):  # noqa: F811
