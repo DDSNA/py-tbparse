@@ -339,7 +339,8 @@ def test_flagged_style_block_is_kept_and_reported(tmp_path):
         root = etree.fromstring(z.read(next(n for n in z.namelist() if n.endswith(".twb"))))
     assert etree.tostring(root.find(flagged)) == before                 # never edited
     tags = [c.tag for c in root if isinstance(c.tag, str)]
-    assert tags.index("preferences") < tags.index("style") < tags.index(flagged) < tags.index("datasources")
+    # the plain style goes after the flagged block: the other way round the 2026.2 schema rejects the flagged element
+    assert tags.index("preferences") < tags.index(flagged) < tags.index("style") < tags.index("datasources")
     assert any("feature-flagged" in w for w in rep["warnings"])
     plan = plan_style(TWBX, _fonts_only(), scopes=("workbook",))
     assert "feature-flagged" in plan["reason"][0] and "unverified" in plan["reason"][0]

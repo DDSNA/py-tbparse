@@ -696,7 +696,10 @@ def _ensure_workbook_style(root):
     if found is not None:
         return found
     new = etree.Element("style")
-    anchors = [c for c in root if c.tag in _BEFORE_STYLE]
+    # a feature-flagged `<_.fcp.*...style>` block stays where it is and the plain style goes after it: the other way round
+    # the 2026.2 schema rejects the flagged element (found by the template corpus test on 110 of 200 workbooks)
+    anchors = [c for c in root if c.tag in _BEFORE_STYLE
+               or (isinstance(c.tag, str) and c.tag.startswith(_FCP) and c.tag.endswith("...style"))]
     if anchors:
         last = anchors[-1]
         indent = _indent_of(last)
