@@ -2,7 +2,7 @@
 
 Part of [py-tbparse](https://github.com/DDSNA/py-tbparse).
 
-`py-tbparse style` moves named custom colour palettes between workbooks, `Preferences.tps` files and a small JSON file (`*.style.json`). It saves you from editing `Preferences.tps` by hand when a team shares a corporate palette.
+`py-tbparse style` moves named custom colour palettes between workbooks, `Preferences.tps` files and a small JSON file (`*.style.json`). It saves you from editing `Preferences.tps` by hand when a team shares a corporate palette. The same command also copies **formatting** (fonts, workbook style rules, dashboard zone formats and sheet header and label formats) from one workbook to another; see [Formatting](#formatting-fonts-and-workbook-rules).
 
 **Read this first.**
 
@@ -38,7 +38,7 @@ py-tbparse style check Preferences_palettes.tps                      # problems 
 
 ## In the GUI
 
-The **Styles** view of `py-tbparse-gui` does the same on the open workbook: list its palettes with colour chips and the `check` results, export the ticked ones as a style file or a `Preferences_palettes.tps` (downloads only), and add the palettes of an uploaded `*.style.json` or `.tps` with the clash policy chosen on the page (default `fail`, plan and clash list shown first). It writes nothing on the server, so it never changes the open workbook or your `Preferences.tps`; the result is a download. See [the GUI page](gui.md#styles).
+The **Styles** view of `py-tbparse-gui` does the same on the open workbook. It has three cards, and the first two are about palettes: list its palettes with colour chips and the `check` results, export the ticked ones as a style file or a `Preferences_palettes.tps` (downloads only), and add the palettes of an uploaded `*.style.json` or `.tps` with the clash policy chosen on the page (default `fail`, plan and clash list shown first). It writes nothing on the server, so it never changes the open workbook or your `Preferences.tps`; the result is a download. The third card, **Formatting**, shows what `style extract` would read from the open workbook (**Download as style file** saves it) and applies the formatting of an uploaded style file as a download, with the plan shown first; **Replace formats the workbook already has** is `--force`, and Sheets is not ticked unless you tick it. It adds or changes formats, recolours no marks, and the result is schema-valid, not opened in Tableau. See [the GUI page](gui.md#styles).
 
 ## The style file
 
@@ -50,7 +50,7 @@ The **Styles** view of `py-tbparse-gui` does the same on the open workbook: list
 
 ## Formatting (fonts and workbook rules)
 
-Slice 2 of the style work (plan: [wp7-style-plan-slice2.md](wp7-style-plan-slice2.md)) moves **name-free formatting**: fonts, workbook style rules and dashboard zone styles. Two packages are built: you can **read** that formatting out of a workbook into a style file (`extract`), and **write the workbook-level part** (fonts and workbook style rules) onto a copy of another workbook (`apply`). Dashboard and sheet formatting is not written yet (later packages), and `import` still ignores every formatting section.
+Slice 2 of the style work (plan: [wp7-style-plan-slice2.md](wp7-style-plan-slice2.md)) moves **name-free formatting**: fonts, workbook style rules, dashboard zone styles and sheet header, label and cell formats. You can **read** that formatting out of a workbook into a style file (`extract`) and **write it** onto a copy of another workbook (`apply`), by scope: `workbook`, `dashboards` (both on by default) and `sheets` (only when you ask). It **adds or changes formats and recolours no marks**; it does not touch anything tied to a field name or a value. `import` still ignores every formatting section (it is for palettes).
 
 ```bash
 py-tbparse style extract brand.twb -o brand.style.json     # --dashboard NAME, --scope workbook,dashboards, --no-palettes, --name, --overwrite
@@ -58,6 +58,9 @@ py-tbparse style show brand.twb --what formats             # the same, as a tabl
 py-tbparse style check brand.style.json                    # also validates the formatting sections
 py-tbparse style apply brand.style.json other.twb          # the plan only, nothing written
 py-tbparse style apply brand.style.json other.twb --write  # writes other_styled.twb beside it
+py-tbparse style apply brand.style.json other.twb --scope dashboards --dashboard "Weekly Overview" --write
+py-tbparse style apply brand.style.json other.twb --scope sheets --sheet "Sheet 1" --write
+py-tbparse style apply brand.style.json other.twb --on-clash fail   # exit 1 if any format would be kept (for CI)
 ```
 
 What `extract` reads:
@@ -91,7 +94,7 @@ The version 2 file adds four optional sections, all values strings exactly as in
 
 ## Not covered
 
-Recolouring marks, per-value colours, device layouts, logos and number formats. Those are bound to fields, values or positions in a workbook (`docs/style-model.md` has the evidence). Writing dashboard formatting and the sheet whitelist, the GUI card and template integration are later packages of the slice 2 and 3 plans; `apply` lists the sheet whitelist as `unsupported` for now.
+Recolouring marks, per-value colours, device layouts, pane styles, sheet title text runs, logos and number formats. Those are bound to fields, values or positions in a workbook (`docs/style-model.md` has the evidence). Template integration (applying a style when a template is applied) is slice 3 and waits for the Tableau checks below.
 
 ## Assumptions nobody has checked in Tableau
 
@@ -105,3 +108,6 @@ Recolouring marks, per-value colours, device layouts, logos and number formats. 
 8. (Formatting, extract only) The "most frequent value per role" summary is a fair picture of a dashboard; the `all`, `worksheet`, `title` and `tooltip` workbook rules are the ones Tableau reads for Format > Workbook (which element it writes there is unknown); and a workbook `<style>` block that we did not write ourselves is what a later `apply` would imitate. None of this was opened in Tableau.
 9. (Applying fonts and workbook rules) A workbook `<style>` or `style-rule` added by py-tbparse is read and applied by Tableau and is not dropped when the workbook is saved; the `all`, `worksheet`, `title` and `tooltip` elements are the ones that carry Format > Workbook; a workbook rule shows through on sheets that have their own formats (Tableau's merge order between workbook, sheet and zone rules is unknown); a plain `<style>` added next to a feature-flagged `<_.fcp.*...style>` is accepted; a font missing on the machine is replaced silently; `font-weight` and `font-style` values copied as strings are valid. Checks 42 and 44 in [tableau-check.md](tableau-check.md) are meant to settle the first of these.
 10. (Applying dashboard roles) Tableau accepts a `zone-style` added to a zone that had none, with formats appended at the end; a dashboard `<style>` with `dash-title` rules is honoured; a zone format wins over sheet and workbook rules (or loses, the order is unknown); a device layout that keeps the old zone styles still works after the main layout changed. Check 43 in [tableau-check.md](tableau-check.md) is meant to settle the first two.
+11. (Applying sheet formats) Tableau accepts a `table/style` with `header`, `label` or `cell` formats added to a sheet that had none, and a bold header shows in Format > Header; a sheet format wins over, or loses to, a workbook font (order unknown). Check 45 in [tableau-check.md](tableau-check.md) is meant to settle this.
+
+**The check list for formatting** is rows 42 (workbook fonts), 43 (dashboard roles), 44 (kept versus `--force`) and 45 (sheet formats) of [tableau-check.md](tableau-check.md); `python scripts/make_tableau_check_pack.py DIR` makes their files and `commands.txt`. The Formatting card in the GUI runs the same code as the command line and has no row of its own. No row has been run: every formatting result here is schema-valid, not opened in Tableau.
