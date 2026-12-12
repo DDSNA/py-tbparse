@@ -1,7 +1,7 @@
 // The Export page: the open workbook as one zip (tables as CSV and JSON, a data dictionary, the audit findings and
-// a manifest; see export.py). The server builds the zip into a temporary file and streams it; this page asks for
-// it with a plain GET after the person has ticked the confirm box, shows "Building ..." while it waits, and
-// saves the answer. Nothing is stored in the browser. Everything is inside one function so no name here can clash
+// a manifest; see export.py). The server builds the zip into a temporary file and streams it; this page points
+// a hidden frame at it after the person has ticked the confirm box and shows "Building ..." while it waits; the
+// browser itself saves the stream. Nothing is stored in the browser. Everything is inside one function so no name here can clash
 // with app.js, which passes in its helpers (init) and calls render and reset.
 (function () {
   'use strict';
@@ -17,13 +17,13 @@
   let info = null;                   // {name, zip_name, tables, rows, approx_bytes} for the open workbook
   let confirmed = false;
   let sanitize = false;
-  let phase = 'idle';                // idle | building | done | error
+  let phase = 'idle';                // idle | building | started | error
   let message = '';                  // the text of the error, or of the success line
   let req = 0;                       // the newest render
   let gen = 0;                       // changes when another workbook is opened: an old download then says nothing
 
   function init(helpers) { D = helpers; }
-  function reset() { info = null; confirmed = false; sanitize = false; phase = 'idle'; message = ''; req++; gen++; }
+  function reset() { stop(); info = null; confirmed = false; sanitize = false; phase = 'idle'; message = ''; req++; gen++; }
 
   // "about 12 KB", "about 3.4 MB": a rough size, so one significant digit more than a round number is plenty.
   function about(bytes) {
@@ -135,44 +135,83 @@
     go.setAttribute('aria-busy', building ? 'true' : 'false');
     D.$('exportCaveats').hidden = !sanitize;
     D.$('exportState').textContent = building ? 'Building the zip. This can take a little while for a big workbook.'
-      : phase === 'done' ? message : !confirmed ? 'Tick the box above to enable the download.' : '';
+      : phase === 'started' ? message : !confirmed ? 'Tick the box above to enable the download.' : '';
     const err = D.$('exportError');
     err.textContent = phase === 'error' ? message : '';
     err.hidden = phase !== 'error';
   }
 
-  async function download() {
+  // The browser saves the zip itself: the page points a hidden frame at /export.zip, so the file streams to disk
+  // and the page never holds it (it used to fetch the whole zip into memory as a blob). A navigation gives the page
+  // no status, so two signals are used. The server sets a cookie holding the random token below when it starts
+  // sending the zip: that is "the browser has the zip coming". An error answer (409, 400, 5xx) is not a download,
+  // so it loads as a page in the frame, and the page reads its JSON and shows it. Nothing says when the saving
+  // ends (the browser's own download list does), so the page never claims "done".
+  const POLL_MS = 400;
+  const GIVE_UP_MS = 15 * 60 * 1000;
+  let frame = null;
+  let timer = null;
+
+  function newToken() {
+    const bytes = new Uint8Array(12);
+    (window.crypto || window.msCrypto).getRandomValues(bytes);
+    return Array.from(bytes, (b) => (b % 36).toString(36)).join('');
+  }
+
+  function cookieHas(token) {
+    return document.cookie.split(';').some((c) => c.trim() === 'tbparse-export-started=' + token);
+  }
+
+  function stop() {
+    if (timer) { clearInterval(timer); timer = null; }
+    if (frame) { frame.remove(); frame = null; }
+    document.cookie = 'tbparse-export-started=; Path=/; Max-Age=0; SameSite=Strict';
+  }
+
+  function finish(mine, ok, text) {
+    stop();
+    if (mine !== gen) return;
+    phase = ok ? 'started' : 'error';
+    message = text;
+    sync();
+  }
+
+  function download() {
     if (!confirmed || phase === 'building') return;
+    stop();
     const mine = gen;
+    const token = newToken();
     phase = 'building'; message = '';
     sync();
-    const q = new URLSearchParams({confirm: '1'});
+    const q = new URLSearchParams({confirm: '1', token: token});
     if (sanitize) q.set('sanitize', '1');
-    try {
-      const res = await fetch('/export.zip?' + q.toString());
-      if (!res.ok) {
-        let text = res.statusText;
-        try { text = (await res.json()).error || text; } catch (e) { /* not JSON: keep the status text */ }
-        throw new Error(text);
+    const f = document.createElement('iframe');
+    f.id = 'exportFrame';
+    f.hidden = true;
+    f.tabIndex = -1;
+    f.setAttribute('aria-hidden', 'true');
+    f.title = 'Export download';
+    f.addEventListener('load', () => {
+      if (f !== frame || cookieHas(token)) return;
+      let text = '';
+      try { text = f.contentDocument.body.innerText || ''; } catch (e) { /* not readable: wait for the cookie */ }
+      if (!text.trim()) return;                  // a download opens no page: keep waiting for the cookie
+      let msg = text.trim();
+      try { msg = JSON.parse(text).error || msg; } catch (e) { /* not JSON: show the text */ }
+      finish(mine, false, 'The export did not work: ' + msg);
+    });
+    frame = f;
+    document.body.appendChild(f);
+    const began = Date.now();
+    timer = setInterval(() => {
+      if (f !== frame) return;
+      if (cookieHas(token)) {
+        finish(mine, true, 'The zip is ready and your browser is saving ' + info.zip_name + '. Look in your downloads for it.');
+      } else if (Date.now() - began > GIVE_UP_MS) {
+        finish(mine, false, 'The export did not answer in time. Try again.');
       }
-      const blob = await res.blob();
-      const named = /filename\*=UTF-8''([^;]+)/.exec(res.headers.get('Content-Disposition') || '');
-      const link = document.createElement('a');
-      link.href = URL.createObjectURL(blob);
-      link.download = named ? decodeURIComponent(named[1]) : info.zip_name;
-      document.body.appendChild(link);
-      link.click();
-      link.remove();
-      setTimeout(() => URL.revokeObjectURL(link.href), 10000);
-      if (mine !== gen) return;
-      phase = 'done';
-      message = 'Downloaded ' + link.download + ' (' + Math.max(1, Math.round(blob.size / 1024)).toLocaleString('en-US') + ' KB).';
-    } catch (e) {
-      if (mine !== gen) return;
-      phase = 'error';
-      message = 'The export did not work: ' + e.message;
-    }
-    sync();
+    }, POLL_MS);
+    f.src = '/export.zip?' + q.toString();
   }
 
   async function render() {

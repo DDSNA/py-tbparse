@@ -265,3 +265,59 @@ def test_server_mode_session_has_its_own_workbook(server):
     webgui._CONFIG["server_mode"] = True
     status, _, body = get(server, "/export.zip?confirm=1")
     assert status == 400 and json.loads(body)["error"] == "No workbook loaded"
+
+
+def test_navigation_requests_of_the_browser_are_served(server):
+    # The page downloads with a same-origin iframe navigation; a typed or bookmarked address is "none".
+    load(FIXTURE)
+    host = f"{server[0]}:{server[1]}"
+    nav = {"Sec-Fetch-Mode": "navigate", "Sec-Fetch-Dest": "iframe", "Sec-Fetch-Site": "same-origin"}
+    status, headers, body = get(server, "/export.zip?confirm=1", headers=nav)
+    assert status == 200 and body[:2] == b"PK" and headers["Content-Type"] == "application/zip"
+    assert "attachment" in headers["Content-Disposition"]
+    top = {"Sec-Fetch-Mode": "navigate", "Sec-Fetch-Dest": "document", "Sec-Fetch-Site": "none"}
+    assert get(server, "/export.zip?confirm=1", headers=top)[0] == 200
+    same_with_origin = dict(nav, Origin="http://" + host)
+    assert get(server, "/export.zip?confirm=1", headers=same_with_origin)[0] == 200
+
+
+@pytest.mark.parametrize("site", ["cross-site", "same-site", "Cross-Site"])
+def test_navigation_from_another_site_is_refused(server, site):
+    load(FIXTURE)
+    nav = {"Sec-Fetch-Mode": "navigate", "Sec-Fetch-Dest": "iframe", "Sec-Fetch-Site": site}
+    status, _, body = get(server, "/export.zip?confirm=1", headers=nav)
+    assert status == 403 and body[:2] != b"PK"
+    assert "error" in json.loads(body)
+    # and the build lock is untouched by a refused request
+    assert not webgui._EXPORT_LOCK.locked()
+
+
+def test_token_sets_the_started_cookie_and_a_bad_token_does_not(server):
+    load(FIXTURE)
+    _, headers, _ = get(server, "/export.zip?confirm=1&token=abcDEF123456")
+    assert headers["Set-Cookie"].startswith("tbparse-export-started=abcDEF123456;")
+    assert "SameSite=Strict" in headers["Set-Cookie"]
+    for bad in ("x", "a;b=c%3Bdomain", "ab%0d%0aSet-Cookie:x", "a" * 41, ""):
+        _, headers, body = get(server, "/export.zip?confirm=1&token=" + bad)
+        assert "tbparse-export-started" not in headers.get("Set-Cookie", "") and body[:2] == b"PK"
+
+
+def test_error_answers_set_no_started_cookie_and_the_409_stays_readable(server, monkeypatch):
+    load(FIXTURE)
+    assert get(server, "/export.zip?token=abcDEF123456", wait=False)[1].get("Set-Cookie") is None      # no confirm: 400
+    assert webgui._EXPORT_LOCK.acquire(blocking=False)
+    try:
+        status, headers, body = get(server, "/export.zip?confirm=1&token=abcDEF123456", wait=False)
+    finally:
+        webgui._EXPORT_LOCK.release()
+    assert status == 409 and "Set-Cookie" not in headers and headers["Content-Type"].startswith("application/json")
+    assert json.loads(body)["error"] == "Another export is running. Try again in a moment."
+
+
+def test_server_mode_navigation_rules_are_unchanged(server):
+    webgui._CONFIG["server_mode"] = True
+    nav = {"Sec-Fetch-Mode": "navigate", "Sec-Fetch-Dest": "iframe", "Sec-Fetch-Site": "cross-site"}
+    assert get(server, "/export.zip?confirm=1", headers=nav)[0] == 403
+    nav["Sec-Fetch-Site"] = "same-origin"
+    status, _, body = get(server, "/export.zip?confirm=1", headers=nav)
+    assert status == 400 and json.loads(body)["error"] == "No workbook loaded"       # no session yet, as before
