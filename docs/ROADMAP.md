@@ -2,7 +2,7 @@
 
 Part of [py-tbparse](https://github.com/DDSNA/py-tbparse). This is the one page that says what is built, what is being built, what comes next and in which order. The other plan pages keep the designs; this page points at them and does not repeat them.
 
-Written 2026-10-22, refreshed 2026-12-12 against `main` at `3bda657` (push CI green after one rerun of the `gui` job, which had failed in the Chromium install step on a 403 from packages.microsoft.com). Version 0.6.0 is the last release (tag `v0.6.0` at `04f53b8`, PyPI 0.6.0, GitHub release and the `Release` and `Docker publish` runs checked on 2026-12-11; the GHCR tag was not read directly). `hotfix/0.6.0` exists. Facts come from the plan pages listed below, `AGENTS.md`, `git log`, `gh pr list` and `gh issue list`.
+Written 2026-10-22, refreshed 2026-12-12 against `main` at `8a2fce7`. The history of `main` from `e481979` on was rewritten on 2026-12-12 (the commit ids after `e481979` changed; `v0.6.0`, `hotfix/0.6.0` and everything before are unchanged), so commit ids quoted in older notes may not resolve. The owner reported on 2026-12-12 that all Tableau Desktop checks were done; per-row results are not recorded here. Version 0.6.0 is the last release (tag `v0.6.0` at `04f53b8`, PyPI 0.6.0, GitHub release and the `Release` and `Docker publish` runs checked on 2026-12-11; the GHCR tag was not read directly). `hotfix/0.6.0` exists. Facts come from the plan pages listed below, `AGENTS.md`, `git log`, `gh pr list` and `gh issue list`.
 
 How to keep this page true: when a pull request merges or the owner decides something, change the row here in the same PR. For the live state use `git log`, `gh pr list` and `gh issue list`; if they disagree with this page, they win. How the work moves from spec to release: [dev-loop.md](dev-loop.md).
 
@@ -70,8 +70,8 @@ Owner decisions: build all of slice 2, one pull request per package (2026-10-16)
 | B5 | Formatting card in the app, and a test on real workbooks, step 2e | built in two stacked PRs (#281 corpus test, #282 card), both merged into `main` (2026-12-11/12), not yet released; ships in 0.6.1 (owner 2026-12-11; schema-valid only, not opened in Tableau; no screen-reader pass) | `wp7-2e-corpus-and-gui.md` | B3 (and B4 if the GUI should show sheets) |
 | B6 | Docs and Tableau check rows for the formatting features (rows 43 and 45), step 2f | docs done and merged (#290: `docs/styles.md`, `docs/cli.md`); rows 42 to 45 already existed in the check list; not yet released; the check itself stays the owner's | `wp7-2f-docs-and-tableau-check.md` | B3, B4, B5 |
 | B7 | Turn colour ramps written inside a workbook into named palettes (slice 1b) | planned after 0.6.0 (owner 2026-11-20); needs a spec first | [wp7-style-plan.md](wp7-style-plan.md) section 7 | a spec |
-| B8 | Templates that carry a style: `apply_template(style=)` and `template make --with-style` (slice 3) | blocked | slice 2 plan, Q8 | Tableau check of slice 2 (rows 42 to 44) |
-| B9 | Your Tableau checks 40 to 44 for the style features (palettes, fonts, dashboard defaults, keep vs force) | blocked | [tableau-check.md](tableau-check.md) | the owner runs them, later, no date |
+| B8 | Templates that carry a style: `apply_template(style=)` and `template make --with-style` (slice 3) | spec in progress (owner 2026-12-12: start now; Q8 was waiting on the Tableau checks, which the owner reports done); nothing merges before 0.6.1 | slice 2 plan, Q8; `docs/specs/wp7-3-template-with-style.md` (in review) | the spec |
+| B9 | Your Tableau checks 40 to 44 for the style features (palettes, fonts, dashboard defaults, keep vs force) | checked by the owner (reported 2026-12-12, per-row results not recorded) | [tableau-check.md](tableau-check.md) | nothing; the owner may send per-row results |
 
 The plan's own advice (Q1) was not to start 2c to 2e before Tableau check 40 is back. The owner has since said he will run the checks later, so B3 to B6 wait; B8 and B9 stay blocked.
 
@@ -103,9 +103,9 @@ PR #215 already does part of what the plan called WP3 (a row opens the panel ins
 
 | Item | Status | Doc / issue |
 | --- | --- | --- |
-| 30-minute check list for every writer | blocked: the owner will run it himself, later, no date | [tableau-check.md](tableau-check.md), `scripts/make_tableau_check_pack.py`, #82 |
-| Template on Excel, on a database target, several tables | blocked (same) | [verify-in-tableau.md](verify-in-tableau.md), [template-next-plan.md](template-next-plan.md) section 7 item 4 |
-| WP4b leftovers: borrowed remote types, missing metadata children, Snowflake identifier case | blocked (needs Tableau or samples) | #39 |
+| 30-minute check list for every writer | checked by the owner (reported 2026-12-12; per-row results not recorded) | [tableau-check.md](tableau-check.md), `scripts/make_tableau_check_pack.py`, #82 |
+| Template on Excel, on a database target, several tables | checked by the owner (reported 2026-12-12; per-row results not recorded) | [verify-in-tableau.md](verify-in-tableau.md), [template-next-plan.md](template-next-plan.md) section 7 item 4 |
+| WP4b leftovers: borrowed remote types, missing metadata children, Snowflake identifier case | checked by the owner (reported 2026-12-12; per-row results not recorded) | #39 |
 
 Every planned writer change (B3 to B6) adds rows to the check list; none of them can be called "works in Tableau" until the owner reports back.
 
@@ -206,7 +206,7 @@ Answers of 2026-10-22, 2026-11-20 and 2026-12-10, moved here from the old questi
 - **Token scope** (sheet and dashboard names, parameter captions, default filter values): parked, "not now".
 - **Board hygiene:** close or move the stale cards listed above. To do by the caller; not done by this page.
 - **Screenshots:** 0.6.0 counts as a major release, so they are retaken before the release PR (owner, 2026-11-20).
-- **Tableau checks:** the owner will run them later, no date. WP7 2c to 2f (B3 to B6) stay paused; B8 and B9 stay blocked.
+- **Tableau checks:** the owner reported on 2026-12-12 that all Tableau Desktop checks were done (style rows 40 to 45, the 30-minute list #82, relationship mapping #268, Excel and database targets and #39). The per-row results are not recorded; the owner may send them. 0.6.1 release notes drop the "not opened in Tableau Desktop" caveat and say only what the owner reported.
 
 Answers of 2026-12-10:
 
