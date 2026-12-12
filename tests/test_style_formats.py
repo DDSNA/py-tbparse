@@ -25,6 +25,7 @@ from py_tbparse import (   # noqa: E402
     style_warnings,
 )
 import py_tbparse.style as style_mod   # noqa: E402
+import py_tbparse.styleformat as styleformat_mod   # noqa: E402
 
 FIX = Path(__file__).parent / "fixtures"
 STYLE = FIX / "style"
@@ -298,7 +299,8 @@ def test_extract_roles_use_zone_kind():
     rep = {}
     roles = extract_style(SRC, report=rep)["dashboard"]["roles"]
     assert "root" in roles and "container" in roles
-    src = Path(style_mod.__file__).read_text(encoding="utf-8")
+    # the extractor moved to styleformat.py; check both files of the style module
+    src = "".join(Path(m.__file__).read_text(encoding="utf-8") for m in (style_mod, styleformat_mod))
     assert 'get("type-v2")' not in src and "zone_kind" in src
 
 
