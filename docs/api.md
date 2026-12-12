@@ -163,8 +163,8 @@ Make a reusable `.twbx` template from a finished workbook and fill it with new d
 - `check_template`: lint a template; returns findings.
 - `check_drift`: compare a set of data files (say, monthly ones) with a template or saved answers.
 - `diff_template_revisions`: what changed between two revisions of a template.
-- `template_update_report`: what a newer template revision would change for a workbook made from an older one.
-- `update_from_answers`: apply the newer revision to such a workbook.
+- `template_update_report`: what a newer template revision would change for a workbook made from an older one. It takes the same `style*` and `no_style` arguments and adds rows of kind `style` (`style-added`, `style-removed`, `style-changed`, `style-reapplied`; impact `auto-carry`, `re-applied` or `needs-style`).
+- `update_from_answers`: apply the newer revision to such a workbook. `style=`, `style_scopes=`, `style_force=`, `style_on_clash=`, `style_palettes=` write a style last (replacing a stored one); with none, a style stored with the old workbook (its values are in the answers) is applied again with the scopes, force and clash policy it was applied with; `no_style=True` skips it for the run; `plan_only=True` returns None and leaves the style plan in `report["style_plan"]`. `report["style"]` is that of `apply_template` plus `source` (`given` or `stored`) and `report["style_notes"]` says what was decided. `TemplateError` for a stored style that does not match its sha256 or is not valid (pass `style` or `no_style`), `StyleUsageError` for a style option without `style` or `style` with `no_style`, `StyleClashError` for a `fail` row.
 - `template_markdown`: a documentation page for a template, as Markdown.
 
 ## Clean up and share

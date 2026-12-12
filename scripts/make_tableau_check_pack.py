@@ -42,16 +42,22 @@ PALETTES = "tests/fixtures/style/palettes.twb"
 FORMAT_STYLE = "tests/fixtures/style/format.style.json"
 FORMAT_BARE = "tests/fixtures/style/format-bare.twb"
 FORMAT_TARGET = "tests/fixtures/style/format-target.twb"
+FORMAT_BOILERPLATE = "tests/fixtures/style/format-boilerplate.twb"
+FORMAT_SHEET_HEADER = "tests/fixtures/style/format-sheet-header.twb"
+FORMAT_TITLES_SOURCE = "tests/fixtures/style/format-titles-source.twb"
+FORMAT_TITLES_TARGET = "tests/fixtures/style/format-titles-target.twb"
 
 
-INPUTS = (DEMO, FILTERING, LIB_SOURCE, LIB_TARGET, PALETTES, FORMAT_STYLE, FORMAT_BARE, FORMAT_TARGET)
+INPUTS = (DEMO, FILTERING, LIB_SOURCE, LIB_TARGET, PALETTES, FORMAT_STYLE, FORMAT_BARE, FORMAT_TARGET,
+          FORMAT_BOILERPLATE, FORMAT_SHEET_HEADER, FORMAT_TITLES_SOURCE, FORMAT_TITLES_TARGET)
 
 
 def steps(out: Path) -> list[tuple[str, list[str]]]:
     """(output file, py-tbparse arguments) in the order the checklist uses. Paths in the arguments are relative to
     the repository root for the inputs and `out` for the outputs."""
     o = str
-    DEMO, FILTERING, LIB_SOURCE, LIB_TARGET, PALETTES, STYLE, BARE, TARGET = (str(ROOT / p) for p in INPUTS)
+    (DEMO, FILTERING, LIB_SOURCE, LIB_TARGET, PALETTES, STYLE, BARE, TARGET,
+     BOILER, SHEET_HEADER, TITLES_SOURCE, TITLES_TARGET) = (str(ROOT / p) for p in INPUTS)
     return [
         ("10-rename.twb", ["rename", DEMO, "--all", "--write-workbook", o(out / "10-rename.twb")]),
         ("11-prune.twb", ["prune", DEMO, "--sheets", "--write", "-o", o(out / "11-prune.twb")]),
@@ -80,6 +86,18 @@ def steps(out: Path) -> list[tuple[str, list[str]]]:
                                "-o", o(out / "44-fonts-keep.twb")]),
         ("44-fonts-force.twb", ["style", "apply", STYLE, TARGET, "--scope", "workbook", "--force", "--write",
                                 "-o", o(out / "44-fonts-force.twb")]),
+        ("47-boilerplate-keep.twb", ["style", "apply", STYLE, BOILER, "--scope", "dashboards", "--write",
+                                     "-o", o(out / "47-boilerplate-keep.twb")]),
+        ("47-boilerplate-force.twb", ["style", "apply", STYLE, BOILER, "--scope", "dashboards", "--force", "--write",
+                                      "-o", o(out / "47-boilerplate-force.twb")]),
+        ("48-sheets-keep.twb", ["style", "apply", STYLE, SHEET_HEADER, "--scope", "sheets", "--write",
+                                "-o", o(out / "48-sheets-keep.twb")]),
+        ("48-sheets-force.twb", ["style", "apply", STYLE, SHEET_HEADER, "--scope", "sheets", "--force", "--write",
+                                 "-o", o(out / "48-sheets-force.twb")]),
+        ("49-titles.style.json", ["style", "extract", TITLES_SOURCE, "--scope", "titles", "--no-palettes",
+                                  "-o", o(out / "49-titles.style.json")]),
+        ("49-title-runs.twb", ["style", "apply", o(out / "49-titles.style.json"), TITLES_TARGET, "--scope", "titles",
+                               "--write", "-o", o(out / "49-title-runs.twb")]),
     ]
 
 
