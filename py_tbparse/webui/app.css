@@ -528,7 +528,16 @@ button.stat:hover { border-color: var(--primary); transform: translateY(-2px); b
 .sty-bad { color: var(--danger); }
 .sty-problems { margin: 0; padding-left: var(--space-5); font-size: var(--text-sm); overflow-wrap: anywhere; }
 .sty-check[hidden] { display: none; }
-@media (max-width: 760px) { .sty-colours { min-width: 0; } }
+/* formatting card */
+.fmt-list, .fmt-options { display: grid; gap: var(--space-2); min-width: 0; }
+.fmt-options { grid-template-columns: repeat(auto-fit, minmax(min(100%, 18em), 1fr)); align-items: start; }
+.fmt-value { overflow-wrap: anywhere; }
+.fmt-value code { font-family: var(--mono); font-size: var(--text-sm); }
+.fmt-chip { display: inline-block; width: 16px; height: 16px; vertical-align: middle; margin-right: var(--space-1); }
+.lib-table tr.fmt-group th { background: var(--panel); color: var(--text); padding: var(--space-2) var(--space-3); border-bottom: 1px solid var(--border); }
+.fmt-mixed { font-size: var(--text-sm); color: var(--muted); }
+.fmt-mixed summary { cursor: pointer; }
+@media (max-width: 760px) { .sty-colours { min-width: 0; } .lib-table tr.fmt-group th { display: block; } }
 /* end styles view */
 
 @media (prefers-reduced-motion: reduce) {
