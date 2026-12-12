@@ -36,7 +36,7 @@ Non-goals (not done in this slice, and the guide says so):
 |---|---|---|
 | 1, 1b | palette library; unnamed inline ramps | 1 done; 1b still open |
 | **2** | **fonts, workbook rules, dashboard defaults, sheet whitelist (this page)** | **plan; 2a (read side: `style extract`, style file v2), 2b (`style apply`, workbook scope), 2c (dashboard roles and rules) and 2d (sheet whitelist, `--scope sheets`) built, 2e onwards not started** |
-| 3 | `apply_template(style=)`, `template make --with-style` | after slice 2 |
+| 3 | `apply_template(style=)`, `template make --with-style` | built from [specs/wp7-3-template-with-style.md](specs/wp7-3-template-with-style.md) (B8) |
 | never | per-value marks, device layouts, bitmaps, column formats | not transferable |
 
 ## 2. What is read from workbooks (evidence, and what is not known)
@@ -378,7 +378,7 @@ Each goes through the interactive question tool when asked.
 - **Q7** Default clash policy for `style apply`: `skip` with a report, versus `fail` as in slice 1? [`skip`; `fail` is
   one flag away for CI use.]
 - **Q8** Template integration (slice 3: `template make --with-style`, `apply_template(style=)`): wait until the Tableau
-  check of slice 2 is back? [Yes.]
+  check of slice 2 is back? [Yes; spec: [specs/wp7-3-template-with-style.md](specs/wp7-3-template-with-style.md), built after the owner's go on 2026-12-12.]
 - **Q9** Can you run the Tableau checks 42 to 44 (about 15 minutes more on top of the 30 in `tableau-check.md`) before the
   release that ships slice 2? [Yes; they settle assumptions 1 to 4.]
 - **Q10** Release: its own 0.5.x/0.6.0 after slice 2a-2c, or together with 2d-2e? [Own release after 2c; no version bump

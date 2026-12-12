@@ -147,7 +147,7 @@ Make a reusable `.twbx` template from a finished workbook and fill it with new d
 
 - `Template`: a loaded template (`.manifest`, `.parser`, `.path`).
 - `TemplateError`: the template cannot be made or applied as asked.
-- `make_template`: save a template made from a workbook; returns its path (a `str`).
+- `make_template`: save a template made from a workbook; returns its path (a `str`). `style=` (with `style_scopes`, `style_force`, `style_on_clash`, `style_palettes`) writes a style into the template's workbook once and adds a `style` provenance entry to the manifest.
 - `load_template`: open a template; returns a `Template`.
 - `read_data`: describe new data (CSV, Excel sheet, database target file or another workbook).
 - `read_many`: read a folder, glob or list of files as one source.
@@ -158,8 +158,8 @@ Make a reusable `.twbx` template from a finished workbook and fill it with new d
 - `broken_sheets`: required fields with no column, and the sheets that need them.
 - `check_data`: what about the new data may mislead, without blocking anything.
 - `explain`: what an apply changes besides the connection.
-- `apply_template`: make the new workbook; returns its path.
-- `apply_template_folder`: one workbook per data file in a folder; returns a summary table.
+- `apply_template`: make the new workbook; returns its path. `style=` (and the same four `style_*` options) writes a style onto the output last and fills `report["style"]`; `StyleClashError` (exit 5) under `style_on_clash="fail"`, `StyleUsageError` (2) for `style_force` with `"fail"`.
+- `apply_template_folder`: one workbook per data file in a folder; returns a summary table. `style=` (same options) is read once and written onto every output; the table then has `style_added`, `style_kept`, `style_forced` and `style_unwritten`.
 - `check_template`: lint a template; returns findings.
 - `check_drift`: compare a set of data files (say, monthly ones) with a template or saved answers.
 - `diff_template_revisions`: what changed between two revisions of a template.

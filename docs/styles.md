@@ -94,7 +94,7 @@ The version 2 file adds four optional sections, all values strings exactly as in
 
 ## Not covered
 
-Recolouring marks, per-value colours, device layouts, pane styles, sheet title text runs, logos and number formats. Those are bound to fields, values or positions in a workbook (`docs/style-model.md` has the evidence). Template integration (applying a style when a template is applied) is slice 3 and waits for the Tableau checks below.
+Recolouring marks, per-value colours, device layouts, pane styles, sheet title text runs, logos and number formats. Those are bound to fields, values or positions in a workbook (`docs/style-model.md` has the evidence). Carrying a style in a template (`template make --with-style`, `template apply --style`) is slice 3: see [templates.md](templates.md#carry-a-style).
 
 ## Assumptions nobody has checked in Tableau
 
@@ -109,5 +109,6 @@ Recolouring marks, per-value colours, device layouts, pane styles, sheet title t
 9. (Applying fonts and workbook rules) A workbook `<style>` or `style-rule` added by py-tbparse is read and applied by Tableau and is not dropped when the workbook is saved; the `all`, `worksheet`, `title` and `tooltip` elements are the ones that carry Format > Workbook; a workbook rule shows through on sheets that have their own formats (Tableau's merge order between workbook, sheet and zone rules is unknown); a plain `<style>` added next to a feature-flagged `<_.fcp.*...style>` is accepted; a font missing on the machine is replaced silently; `font-weight` and `font-style` values copied as strings are valid. Checks 42 and 44 in [tableau-check.md](tableau-check.md) are meant to settle the first of these.
 10. (Applying dashboard roles) Tableau accepts a `zone-style` added to a zone that had none, with formats appended at the end; a dashboard `<style>` with `dash-title` rules is honoured; a zone format wins over sheet and workbook rules (or loses, the order is unknown); a device layout that keeps the old zone styles still works after the main layout changed. Check 43 in [tableau-check.md](tableau-check.md) is meant to settle the first two.
 11. (Applying sheet formats) Tableau accepts a `table/style` with `header`, `label` or `cell` formats added to a sheet that had none, and a bold header shows in Format > Header; a sheet format wins over, or loses to, a workbook font (order unknown). Check 45 in [tableau-check.md](tableau-check.md) is meant to settle this.
+12. (Templates) A style written into a template (`template make --with-style`) is still there after `template apply`, and Tableau reads it as it reads the output of `style apply`. Not checked; the file for it is row 46 of [tableau-check.md](tableau-check.md).
 
 **The check list for formatting** is rows 42 (workbook fonts), 43 (dashboard roles), 44 (kept versus `--force`) and 45 (sheet formats) of [tableau-check.md](tableau-check.md); `python scripts/make_tableau_check_pack.py DIR` makes their files and `commands.txt`. The Formatting card in the GUI runs the same code as the command line and has no row of its own. No row has been run: every formatting result here is schema-valid, not opened in Tableau.
