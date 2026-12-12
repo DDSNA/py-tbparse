@@ -114,7 +114,13 @@ jobs:
         run: pip install -e ".[test,browser]"
 
       - name: Install Chromium and its system dependencies
-        run: playwright install --with-deps chromium
+        # packages.microsoft.com sometimes answers 403 to the apt update inside --with-deps; retry only this step.
+        run: |
+          for attempt in 1 2 3; do
+            playwright install --with-deps chromium && exit 0
+            echo "Chromium install failed (attempt $attempt of 3)"; sleep 20
+          done
+          exit 1
 
       # CI_REQUIRE_BROWSER makes tests/conftest.py fail, not skip, when Playwright is missing or Chromium
       # cannot launch. Without it every browser test would skip and this job would still be green.
