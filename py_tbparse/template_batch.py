@@ -20,6 +20,7 @@ import pandas as pd
 from lxml import etree
 
 from .errors import OutputRefusedError, UsageError
+from .parser import TwbParser
 from .style import FORMAT_SCOPES, StyleError, StyleUsageError
 from ._xml import PathLike
 from .connections import is_target_file
@@ -212,7 +213,7 @@ def apply_template_folder(
     summary_path: Union[str, os.PathLike, bool, None] = None,
     experimental: bool = False,
     tokens: Optional[dict[str, str]] = None,
-    style=None,
+    style: Union[dict, PathLike, TwbParser, None] = None,
     style_scopes=("workbook", "dashboards"),
     style_force: bool = False,
     style_on_clash: str = "skip",
