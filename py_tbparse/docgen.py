@@ -148,7 +148,9 @@ def template_markdown(template: Template) -> str:
              ["Revision", template.revision],
              ["Made from", m.get("source")],
              ["Created", m.get("created")],
-             ["Created with", m.get("created_with")]]
+             ["Created with", m.get("created_with")],
+             ["Style", (f"{escape_cell(str(st.get('name')))} (sha256 {str(st.get('sha256'))[:12]}): {st.get('applied')} "
+                        f"format(s) written, {st.get('skipped')} kept") if (st := m.get("style")) else None]]
     blocks.append(md_table(["Property", "Value"], [p for p in props if p[1] not in (None, "")]))
 
     blocks.append(heading(2, "Fields"))

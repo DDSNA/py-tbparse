@@ -696,7 +696,10 @@ def _ensure_workbook_style(root):
     if found is not None:
         return found
     new = etree.Element("style")
-    anchors = [c for c in root if c.tag in _BEFORE_STYLE]
+    # a feature-flagged `<_.fcp.*...style>` block stays where it is and the plain style goes after it: the other way round
+    # the 2026.2 schema rejects the flagged element (found by the template corpus test on 110 of 200 workbooks)
+    anchors = [c for c in root if c.tag in _BEFORE_STYLE
+               or (isinstance(c.tag, str) and c.tag.startswith(_FCP) and c.tag.endswith("...style"))]
     if anchors:
         last = anchors[-1]
         indent = _indent_of(last)
@@ -897,6 +900,35 @@ def plan_style(target: Union[PathLike, TwbParser], style: Union[dict, PathLike, 
     return pd.DataFrame(rows, columns=STYLE_PLAN_COLUMNS)
 
 
+def style_doc(doc, style: Union[dict, PathLike, TwbParser], scopes=("workbook", "dashboards"), dashboards=None, sheets=None,
+              force: bool = False, on_clash: str = "skip", palettes: bool = False, palette_on_clash: str = "fail",
+              report: Optional[dict] = None) -> list[dict]:
+    """Write the formatting of `style` onto the open workbook document `doc` (an lxml tree, changed in place) by the
+    rules of `plan_style` and return the plan rows. This is what `build_styled` does between planning and
+    serialising; `make_template` and `apply_template` use it on the workbook they are about to save. With
+    `on_clash="fail"` any `skip` raises `StyleClashError` before `doc` is touched. `report` is filled as for
+    `build_styled`."""
+    scopes = tuple(scopes)
+    resolved = _resolve_style(style, palettes)
+    rows = _plan_formats(doc, resolved, scopes, dashboards, sheets, force, on_clash)
+    failed = [r for r in rows if r["action"] == "fail"]
+    if failed:
+        shown = ", ".join(f"{r['scope']}: {r['where']}/{r['attr']} (target has {r['current']!r}, style has {r['new']!r})"
+                          for r in failed)
+        raise StyleClashError(f"{len(failed)} format(s) already set in the target with another value: {shown}. "
+                         "Use force (--force) to replace them or on_clash='skip' (--on-clash skip) to keep them")
+    _write_workbook_rows(doc, rows)
+    _write_dashboard_rows(doc, rows)
+    _write_sheet_rows(doc, rows)
+    pal_report: dict = {}
+    if palettes:
+        _add_palettes_to_doc(doc, resolved, palette_on_clash, None, pal_report)
+    _fill_format_report(report, rows, scopes, resolved)
+    if report is not None and palettes:
+        report["palettes"] = pal_report
+    return rows
+
+
 def build_styled(target: Union[PathLike, TwbParser], style: Union[dict, PathLike, TwbParser], scopes=("workbook", "dashboards"), dashboards=None, sheets=None,
                  force: bool = False, on_clash: str = "skip", palettes: bool = False, palette_on_clash: str = "fail",
                  report: Optional[dict] = None) -> bytes:
@@ -907,25 +939,9 @@ def build_styled(target: Union[PathLike, TwbParser], style: Union[dict, PathLike
     `report` gets `added`, `same`, `skipped`, `forced`, `unsupported`, `no_target`, `failed`, `warnings` and `counts`
     per scope (`added`, `same`, `skipped`, `forced`, `unsupported`, `no_target`, `applied`)."""
     parser, _ = _format_target(target)
-    scopes = tuple(scopes)
-    resolved = _resolve_style(style, palettes)
-    rows = _plan_formats(parser.xml_doc, resolved, scopes, dashboards, sheets, force, on_clash)
-    failed = [r for r in rows if r["action"] == "fail"]
-    if failed:
-        shown = ", ".join(f"{r['scope']}: {r['where']}/{r['attr']} (target has {r['current']!r}, style has {r['new']!r})"
-                          for r in failed)
-        raise StyleClashError(f"{len(failed)} format(s) already set in the target with another value: {shown}. "
-                         "Use force (--force) to replace them or on_clash='skip' (--on-clash skip) to keep them")
     doc = copy.deepcopy(parser.xml_doc)
-    _write_workbook_rows(doc, rows)
-    _write_dashboard_rows(doc, rows)
-    _write_sheet_rows(doc, rows)
-    if palettes:
-        pal_report: dict = {}
-        _add_palettes_to_doc(doc, resolved, palette_on_clash, None, pal_report)
-    _fill_format_report(report, rows, scopes, resolved)
-    if report is not None and palettes:
-        report["palettes"] = pal_report
+    style_doc(doc, style, scopes=scopes, dashboards=dashboards, sheets=sheets, force=force, on_clash=on_clash,
+              palettes=palettes, palette_on_clash=palette_on_clash, report=report)
     return _serialize_workbook(parser, doc)
 
 

@@ -239,6 +239,38 @@ def _token_entries(doc, defaults: Optional[dict]) -> Optional[list[dict]]:
             for name, where in found.items()]
 
 
+def resolve_carried_style(style, palettes: bool = False) -> dict:
+    """The checked style dict behind `style` (a dict, a `*.style.json` or a workbook), read once so a folder run does
+    not extract it for every file. Used by `apply_template_folder`; `apply_template` and `make_template` do it for
+    themselves."""
+    from .styleformat import _resolve_style
+
+    return _resolve_style(style, palettes)
+
+
+def _carry_style(doc, style, scopes, force: bool, on_clash: str, palettes: bool, report: Optional[dict] = None) -> dict:
+    """Write `style` onto the workbook document `doc` (changed in place) by the rules of `style apply` and return the
+    provenance entry the manifest and the answers keep (name, sha256, scopes, force, applied, skipped: no formatting
+    values and no paths). `report` gets the keys `style_doc` fills, plus `name` and `sha256`."""
+    from .style import StyleUsageError
+    from .styleformat import _resolve_style, style_doc
+
+    if force and on_clash == "fail":
+        raise StyleUsageError("style_force and style_on_clash='fail' contradict each other: force replaces what 'fail' refuses")
+    scopes = tuple(scopes)
+    resolved = _resolve_style(style, palettes)
+    sha = hashlib.sha256(json.dumps(resolved, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
+                         .encode("utf-8")).hexdigest()
+    rep: dict = {}
+    style_doc(doc, resolved, scopes=scopes, force=force, on_clash=on_clash, palettes=palettes, report=rep)
+    counts = rep["counts"].values()
+    if report is not None:
+        report.update(rep, name=resolved.get("name"), sha256=sha)
+    return {"name": resolved.get("name"), "sha256": sha, "scopes": list(scopes), "force": bool(force),
+            "applied": sum(c["applied"] for c in counts), "skipped": sum(c["skipped"] for c in counts)}
+
+
+
 def build_manifest(parser: TwbParser, name: Optional[str] = None, description: Optional[str] = None,
                    template_id: Optional[str] = None, revision: int = 1, tokens: Optional[dict] = None) -> dict:
     """The manifest `make_template` writes: what a template needs to be applied."""
@@ -358,6 +390,11 @@ def make_template(
     template_id: Optional[str] = None,
     revision_of: Union["Template", PathLike, None] = None,
     tokens: Optional[dict] = None,
+    style: Union[dict, PathLike, TwbParser, None] = None,
+    style_scopes=("workbook", "dashboards"),
+    style_force: bool = False,
+    style_on_clash: str = "skip",
+    style_palettes: bool = False,
 ) -> str:
     """Save a template made from a finished workbook; return its path.
 
@@ -382,6 +419,14 @@ def make_template(
     fills them in. `tokens={"customer": "Your company"}` gives a default; a token with none must be given
     on apply; a revision (`revision_of`) keeps the defaults of the tokens it still has. A token inside a
     formula, or cut in two by a change of format, is reported as a warning.
+
+    `style` (a style dict, a `*.style.json`, or a `.twb`/`.twbx` whose formatting is extracted) is written once onto
+    the template's own copy of the workbook, by the rules of `style_doc` / `style apply`: a format the workbook
+    already has is kept unless `style_force`, `style_on_clash="fail"` raises `StyleClashError` instead, and
+    `style_scopes` picks `workbook`, `dashboards` and `sheets`. `style_palettes` also adds the style's palettes
+    (a name clash with other colours raises). The manifest then has an additive `style` entry (name, sha256 of the
+    style, scopes, force, and counts of formats applied and kept); it holds no formatting. A revision does not
+    inherit the entry. `style=None` changes nothing. Never opened in Tableau.
     """
     revision = 1
     if revision_of is not None:
@@ -419,6 +464,8 @@ def make_template(
     _scrub(doc)
     if not keep_data:
         _strip_extracts(doc)
+    if style is not None:
+        manifest["style"] = _carry_style(doc, style, style_scopes, style_force, style_on_clash, style_palettes)
     twb = etree.tostring(doc, xml_declaration=True, encoding="utf-8")
     data = _package(parser, twb, {MANIFEST_NAME: json.dumps(manifest, indent=2).encode("utf-8")},
                     keep_data=keep_data, drop=[ANSWERS_NAME])
@@ -1590,6 +1637,12 @@ def apply_template(
     sheet: Union[str, int, None] = None,
     experimental: bool = False,
     tokens: Optional[dict[str, str]] = None,
+    style: Union[dict, PathLike, TwbParser, None] = None,
+    style_scopes=("workbook", "dashboards"),
+    style_force: bool = False,
+    style_on_clash: str = "skip",
+    style_palettes: bool = False,
+    _dry_run: bool = False,
 ) -> str:
     """Make a new workbook from a template and new data; return its path.
 
@@ -1625,6 +1678,15 @@ def apply_template(
     `template-answers.json`. Output is a `.twbx` (default
     `<template>_<data>.twbx` beside the template) and is never overwritten
     unless `overwrite=True`.
+
+    `style` (a style dict, a `*.style.json`, or a `.twb`/`.twbx` whose formatting is extracted) is written onto the
+    output workbook last, after the tokens, the connection and the parameters, by the rules of `style apply`: a
+    format the template already has is kept unless `style_force`; `style_on_clash="fail"` raises
+    `StyleClashError` and writes nothing; `style_force` with `"fail"` raises `StyleUsageError`; `style_scopes`
+    picks `workbook`, `dashboards` and `sheets`; `style_palettes` also adds the style's palettes. `report["style"]`
+    then holds `added`, `same`, `skipped`, `forced`, `unsupported`, `no_target`, `failed`, `warnings`, `counts`,
+    `name` and `sha256`, and the answers file keeps a `style` entry as a record (a later run from the answers does
+    not apply it again). `style=None` changes nothing. Never opened in Tableau.
     """
     plan = resolve_apply(template, data, mapping=mapping, params=params, datasource=datasource,
                          data_datasource=data_datasource, answers=answers, profile=profile, sheet=sheet,
@@ -1699,6 +1761,23 @@ def apply_template(
             etree.SubElement(c, "calculation", {"class": "tableau", "formula": "1"})
 
     applied_params = _set_parameters(doc, params, template, token_values, plan.kept_params, plan.saved_tokens)
+    style_entry = None
+    if style is not None and _dry_run:
+        from .style import StyleUsageError
+        from .styleformat import _plan_formats, _resolve_style, STYLE_PLAN_COLUMNS
+
+        if style_force and style_on_clash == "fail":
+            raise StyleUsageError("style_force and style_on_clash='fail' contradict each other")
+        rows = _plan_formats(doc, _resolve_style(style, style_palettes), tuple(style_scopes), None, None,
+                             style_force, style_on_clash)
+        if report is not None:
+            report["style_plan"] = pd.DataFrame(rows, columns=STYLE_PLAN_COLUMNS)
+        return ""
+    if style is not None:
+        style_report: dict = {}
+        style_entry = _carry_style(doc, style, style_scopes, style_force, style_on_clash, style_palettes, style_report)
+        if report is not None:
+            report["style"] = style_report
     this = {
         "datasource": entry["name"],
         "data": {"file": data.path, "kind": data.kind,
@@ -1729,6 +1808,8 @@ def apply_template(
     }
     if profile is not None:
         out_answers["profile"] = profile
+    if style_entry is not None:
+        out_answers["style"] = {**style_entry, "on_clash": style_on_clash}   # a record, not an instruction
     _reject_credentials(out_answers)
     twb = etree.tostring(doc, xml_declaration=True, encoding="utf-8")
     out = Path(output_path) if output_path else Path(default_output_path(template, data))

@@ -231,6 +231,53 @@ def test_style_apply_partial_is_7(tmp_path):
     assert out.exists() and not ROWS[row("style apply")][7].lower().startswith("not used")
 
 
+def test_template_style_codes_are_listed_in_the_table(tmp_path, capsys):
+    """`template make --with-style` and `template apply --style` (0, 1, 2, 4, 5, 7) and `apply-folder --style` (7)."""
+    from lxml import etree
+    from py_tbparse import load_template
+    import csv as _csv
+
+    style = str(STYLE / "format.style.json")
+    tpl = tmp_path / "t.twbx"
+    assert code_of(["template", "make", str(STYLE / "format-target.twb"), "--with-style", style, "-o", str(tpl)]) == 0
+    entry = next(e for e in load_template(str(tpl)).manifest["datasources"] if e["fields"])
+    data = tmp_path / "d.csv"
+    with open(data, "w", newline="", encoding="utf-8") as fh:
+        _csv.writer(fh).writerow([f["remote"] for f in entry["fields"]])
+    base = ["template", "apply", str(tpl), "--data", str(data), "--allow-missing"]
+    tree = etree.parse(str(STYLE / "format-bare.twb"))
+    for z in tree.xpath("//dashboard//zone[@type-v2='title']"):
+        z.getparent().remove(z)
+    notitle = tmp_path / "nt.twb"
+    notitle.write_bytes(etree.tostring(tree, xml_declaration=True, encoding="utf-8"))
+    nt = tmp_path / "nt.twbx"
+    cli.main(["template", "make", str(notitle), "-o", str(nt)])
+    nt_entry = next(e for e in load_template(str(nt)).manifest["datasources"] if e["fields"])
+    nt_data = tmp_path / "nd.csv"
+    with open(nt_data, "w", newline="", encoding="utf-8") as fh:
+        _csv.writer(fh).writerow([f["remote"] for f in nt_entry["fields"]])
+    folder = tmp_path / "folder"
+    folder.mkdir()
+    (folder / "a.csv").write_bytes(data.read_bytes())
+    cases_ = [
+        ("template make", base + ["--style", style], 0),
+        ("template make", base + ["--style", style, "--style-on-clash", "fail"], 1),
+        ("template make", base + ["--style", style, "--style-force", "--style-on-clash", "fail"], 2),
+        ("template make", base + ["--style", str(tmp_path / "none.style.json")], 4),
+        ("template make", base + ["--style", style, "--style-on-clash", "fail", "--write", str(tmp_path / "f.twbx")], 5),
+        ("template make", ["template", "apply", str(nt), "--data", str(nt_data), "--allow-missing", "--style", style,
+                           "--style-scope", "workbook,dashboards,sheets", "--write", str(tmp_path / "p.twbx")], 7),
+        ("template apply-folder TEMPLATE DIR", ["template", "apply-folder", str(tpl), str(folder), "-o", str(tmp_path / "of"),
+                                                "--min-mapped", "0", "--style", style, "--style-on-clash", "fail"], 7),
+        ("template apply-folder TEMPLATE DIR", ["template", "apply-folder", str(tpl), str(folder), "--style-force"], 2),
+    ]
+    for prefix, argv, expected in cases_:
+        got = code_of(argv)
+        capsys.readouterr()
+        assert got == expected, f"{argv[:3]}: returned {got}, expected {expected}"
+        assert not ROWS[row(prefix)][expected].lower().startswith("not used"), (argv[:3], expected)
+
+
 def test_every_row_has_a_case(tmp_path, monkeypatch):
     covered = {p for p, _, _ in cases(tmp_path, monkeypatch)}
     covered |= {"WORKBOOK validate", "sheet copy SRC", "audit WORKBOOK", "template check TEMPLATE"}

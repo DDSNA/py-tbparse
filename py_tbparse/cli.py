@@ -386,6 +386,10 @@ def build_template_arg_parser() -> argparse.ArgumentParser:
     mk.add_argument("--token", "-t", action="append", default=[], metavar="NAME=DEFAULT",
                     help="a default for a {{token}} the workbook uses (repeatable); a token with none must be "
                          "given when the template is applied")
+    mk.add_argument("--with-style", metavar="STYLE",
+                    help="write this style (a .style.json, or a .twb/.twbx whose formatting is extracted) into the "
+                         "template's workbook once; a format the workbook already has is kept unless --style-force")
+    _add_style_options(mk)
 
     sh = sub.add_parser("show", help="list the fields and parameters a template needs")
     sh.add_argument("template")
@@ -518,6 +522,10 @@ def build_template_arg_parser() -> argparse.ArgumentParser:
                     help="allow a connection class that was never checked against a workbook Tableau wrote (see 'template targets')")
     fo.add_argument("--token", "-t", action="append", default=[], metavar="NAME=VALUE",
                     help="fill a {{token}} for every file (repeatable); the sidecar can override it per file")
+    fo.add_argument("--style", metavar="STYLE",
+                    help="write this style (a .style.json, or a .twb/.twbx) onto every output; a format the template "
+                         "already has is kept unless --style-force; summary.csv gets style_* columns")
+    _add_style_options(fo)
     fo.add_argument("--format", "-f", choices=["table", "csv", "json"], default="table")
 
     ap_apply = sub.add_parser(
@@ -560,8 +568,61 @@ def build_template_arg_parser() -> argparse.ArgumentParser:
         "--write", "-w", nargs="?", const="", metavar="PATH",
         help="make the workbook (default PATH: <template>_<data>.twbx beside the template; never overwrites)",
     )
+    ap_apply.add_argument("--style", metavar="STYLE",
+                          help="write this style (a .style.json, or a .twb/.twbx) onto the output; without --write the "
+                               "style plan is printed after the mapping (exit 1 if a format would fail under "
+                               "--style-on-clash fail); a format the template already has is kept unless --style-force")
+    _add_style_options(ap_apply)
     ap_apply.add_argument("--format", "-f", choices=["table", "csv", "json"], default="table")
     return ap
+
+
+def _add_style_options(p) -> None:
+    p.add_argument("--style-scope", metavar="LIST", default=None,
+                   help="workbook,dashboards,sheets (default workbook,dashboards); sheet formats only with sheets")
+    p.add_argument("--style-force", action="store_true", help="replace formats the template already has (in place)")
+    p.add_argument("--style-on-clash", choices=("skip", "fail"), default=None,
+                   help="a format already set with another value: skip (default, keep it and say so) or fail (write nothing)")
+    p.add_argument("--style-palettes", action="store_true", help="also add the style's palettes (a clash with other colours stops)")
+
+
+def _style_options(ap, args, style) -> dict:
+    """The `style_*` keyword arguments for the library from the options, or a usage error (exit 2)."""
+    given = args.style_scope is not None or args.style_force or args.style_on_clash is not None or args.style_palettes
+    if style is None:
+        if given:
+            ap.error("the --style-* options need a style: --with-style for 'make', --style for 'apply' and 'apply-folder'")
+        return {}
+    scopes = tuple(x.strip() for x in (args.style_scope or "workbook,dashboards").split(",") if x.strip())
+    bad = [x for x in scopes if x not in _style.FORMAT_SCOPES]
+    if bad or not scopes:
+        ap.error(f"--style-scope: unknown scope {bad[0] if bad else ''!r}; choose from {', '.join(_style.FORMAT_SCOPES)}")
+    on_clash = args.style_on_clash or "skip"
+    if args.style_force and on_clash == "fail":
+        ap.error("--style-force and --style-on-clash fail contradict each other: --style-force replaces what 'fail' refuses")
+    return dict(style=style, style_scopes=scopes, style_force=args.style_force, style_on_clash=on_clash,
+                style_palettes=args.style_palettes)
+
+
+def _print_style_report(s: dict) -> None:
+    """The lines `style apply` prints after a write, for the style part of `template apply`."""
+    for scope, c in s["counts"].items():
+        print(f"style {scope}: applied {c['applied']} (added {c['added']}, forced {c['forced']}), same {c['same']}, "
+              f"skipped {c['skipped']}, unsupported {c['unsupported']}, no target {c['no_target']}", file=sys.stderr)
+    if s.get("boilerplate_kept"):
+        print(f"{s['boilerplate_kept']} of the kept formats are values Tableau writes by default "
+              "(margin 4, no border); --style-force replaces them", file=sys.stderr)
+    if s["skipped"]:
+        print(f"{len(s['skipped'])} format(s) kept (the template already sets them; --style-force replaces them): "
+              + ", ".join(s["skipped"]), file=sys.stderr)
+    if "palettes" in s:
+        pc = s["palettes"]["counts"]
+        print(f"palettes: added {pc['added']}, already there {pc['skipped_identical']}, renamed {pc['renamed']}, "
+              f"replaced {pc['replaced']}, skipped {pc['skipped']}, invalid {pc['invalid']}", file=sys.stderr)
+    for w in s["warnings"]:
+        print(f"warning: {w}", file=sys.stderr)
+    print("formats were added to the workbook; marks keep their colours; nothing here has been opened in Tableau",
+          file=sys.stderr)
 
 
 def _token_args(ap, items: list[str]) -> dict[str, str]:
@@ -584,14 +645,14 @@ def _param_args(ap, items: list[str]) -> dict[str, str]:
     return params
 
 
-def _run_apply_folder(ap, args) -> int:
+def _run_apply_folder(ap, args, style_kw) -> int:
     try:
         table = apply_template_folder(
             args.template, args.directory, output_dir=args.output_dir, patterns=args.pattern or DEFAULT_BATCH_PATTERNS,
             mapping=args.mapping, params=_param_args(ap, args.param), answers=args.answers, profile=args.profile,
             sheet=_sheet_arg(args.sheet), inputs=args.inputs, datasource=args.datasource, min_mapped=args.min_mapped,
             on_error=args.on_error, overwrite=args.overwrite, workers=args.workers, experimental=args.experimental,
-            tokens=_token_args(ap, args.token))
+            tokens=_token_args(ap, args.token), **style_kw)
     except BatchStopped as e:
         if not e.written:
             raise
@@ -602,6 +663,11 @@ def _run_apply_folder(ap, args) -> int:
     where = args.output_dir or str(Path(args.directory) / "out")
     print(f"{counts.get('ok', 0)} written, {counts.get('skipped', 0)} skipped, {counts.get('error', 0)} failed; "
           f"summary in {Path(where) / 'summary.csv'}", file=sys.stderr)
+    if style_kw:
+        total = {c: int(table[c].fillna(0).sum()) for c in ("style_added", "style_kept", "style_forced", "style_unwritten")}
+        print(f"style: {total['style_added']} format(s) added, {total['style_kept']} kept because the template already sets "
+              f"them (--style-force replaces them), {total['style_forced']} forced, {total['style_unwritten']} not written; "
+              "nothing here has been opened in Tableau", file=sys.stderr)
     return int(ExitCode.OK) if (table["status"] == "ok").all() else int(ExitCode.PARTIAL)
 
 
@@ -770,6 +836,36 @@ def _run_template_drift(args) -> int:
     return _finding_exit(found, args.fail_on, crashed)
 
 
+def _template_style_plan(t, data, mapping, plan, datasource, args, style_kw) -> int:
+    """`template apply --style` without --write: the style plan against the workbook this would write (built in
+    memory, nothing written). 1 when a format would fail under --style-on-clash fail, else 0."""
+    report: dict = {}
+    try:
+        apply_template(t, data, mapping=mapping, params=plan.params, datasource=datasource, allow_missing=True,
+                       report=report, tokens=plan.tokens, _dry_run=True, **style_kw)
+    except TemplateError as e:
+        print(f"note: the style plan was not built: {e}", file=sys.stderr)
+        return int(ExitCode.OK)
+    table = report["style_plan"]
+    if args.format == "table":
+        print("\nStyle plan:")
+    _write(_df_text(table, args.format), None)
+    kept = table[table["action"].isin(("skip", "fail"))]
+    if int((table["action"] == "fail").sum()):
+        print(f"{len(kept)} format(s) already set in the template with another value; --style-on-clash fail writes "
+              "nothing (--style-on-clash skip keeps them, --style-force replaces them)", file=sys.stderr)
+        return int(ExitCode.FINDING)
+    if len(kept):
+        n_bp = _style._boilerplate_kept(table.to_dict("records"))
+        if n_bp:
+            print(f"{n_bp} of them are values Tableau writes by default (margin 4, no border); --style-force replaces them",
+                  file=sys.stderr)
+        print(f"{len(kept)} format(s) would be kept because the template already sets them (any existing format counts, "
+              "even Tableau's defaults); --style-force replaces them", file=sys.stderr)
+    print("style plan only, nothing written; add --write to write the workbook", file=sys.stderr)
+    return int(ExitCode.OK)
+
+
 def _run_template(argv: list[str]) -> int:
     ap = build_template_arg_parser()
     args = ap.parse_args(argv)
@@ -779,6 +875,9 @@ def _run_template(argv: list[str]) -> int:
         if args.markdown and args.format:
             ap.error("--format has no effect with --markdown")
         args.format = args.format or "table"
+    style_kw = {}
+    if args.action in ("make", "apply", "apply-folder"):     # usage mistakes (exit 2) come before anything is read
+        style_kw = _style_options(ap, args, args.with_style if args.action == "make" else args.style)
     if args.action == "check":
         return _run_template_check(args)
     if args.action == "drift":
@@ -787,13 +886,21 @@ def _run_template(argv: list[str]) -> int:
         if args.action == "make":
             out = make_template(args.workbook, output_path=args.output, name=args.name,
                                 description=args.description, keep_data=args.keep_data,
-                                tokens=_token_args(ap, args.token) or None)
+                                tokens=_token_args(ap, args.token) or None, **style_kw)
             t = load_template(out)
             req = int(t.fields()["required"].sum())
             tokens = t.manifest.get("tokens")
             print(f"wrote {out} ({req} required field(s), {len(t.parameters())} parameter(s)"
                   + (f", {len(tokens)} token(s): {', '.join(x['name'] for x in tokens)}" if tokens else "") + ")",
                   file=sys.stderr)
+            made = t.manifest.get("style")
+            if made:
+                print(f"style {made['name']}: {made['applied']} format(s) written into the template's workbook, "
+                      f"{made['skipped']} kept because the workbook already sets them"
+                      + ("" if args.style_force or not made["skipped"] else " (--style-force replaces them)"),
+                      file=sys.stderr)
+                print("formats were added to the workbook; marks keep their colours; nothing here has been opened in Tableau",
+                      file=sys.stderr)
             return int(ExitCode.OK)
 
         if args.action == "targets":
@@ -803,7 +910,7 @@ def _run_template(argv: list[str]) -> int:
         if args.action == "update":
             return _run_template_update(ap, args)
         if args.action == "apply-folder":
-            return _run_apply_folder(ap, args)
+            return _run_apply_folder(ap, args, style_kw)
 
         t = load_template(args.template)
         if args.action == "show" and args.markdown:
@@ -882,13 +989,21 @@ def _run_template(argv: list[str]) -> int:
             if not broken.empty:
                 print("required fields are unmapped; edit the mapping (--mapping-out / --mapping) "
                       "or pass --allow-missing", file=sys.stderr)
+            if style_kw:
+                return _template_style_plan(t, data, mapping, plan, datasource, args, style_kw)
             return int(ExitCode.OK)
         report: dict = {}
         out = apply_template(t, data, mapping=mapping, params=plan.params, output_path=args.write or None,
                              datasource=datasource, allow_missing=args.allow_missing, report=report,
-                             answers=args.answers, profile=args.profile, tokens=plan.tokens)
+                             answers=args.answers, profile=args.profile, tokens=plan.tokens, **style_kw)
         print(f"wrote {out} ({report['mapped']} field(s) mapped, {report['missing']} missing, "
               f"{report['parameters']} parameter(s) set)", file=sys.stderr)
+        if "style" in report:
+            _print_style_report(report["style"])
+            s = report["style"]
+            if s["unsupported"] or s["no_target"]:
+                print("not written (unsupported or no target): " + ", ".join(s["unsupported"] + s["no_target"]), file=sys.stderr)
+                return int(ExitCode.PARTIAL)
         return int(ExitCode.OK)
     except Exception as e:
         return _fail(e)

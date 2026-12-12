@@ -361,3 +361,88 @@ def test_style_formats_on_every_workbook(tmp_path):
     assert not failures, "\n".join(failures)
     assert with_formats > 0
     print(f"workbooks with formatting: {with_formats}; self-apply filled in missing zones or sheets: {filled_up}")
+
+
+KNOWN_TEMPLATE_STYLE_ISSUES: dict[str, str] = {}
+
+
+def test_template_with_style_on_every_workbook(tmp_path):
+    """`make_template(style=)` and `apply_template(style=)` on every workbook: nothing raises; a self-style leaves the
+    template's workbook as a no-style template except `add` rows (a modal summary fills a zone or sheet that lacks the
+    most frequent value); with force and the workbook scope the tree is unchanged; the fixed style adds no schema error
+    and no dangling reference compared with the same template made or applied without a style. The schema comparison
+    uses the workbook and dashboards scopes only: the 2026.2 schema wants a `table/style` in every sheet, so adding the
+    sheets scope to a sheet without one unmasks other errors of that sheet that were already there and not reported
+    (the sheets scope is still run for raising and for dangling references)."""
+    from lxml import etree
+    from py_tbparse import extract_style, plan_style, validate_workbook
+    from schema_check import new_schema_errors
+
+    fixed = str(Path(__file__).parent / "fixtures" / "style" / "format.style.json")
+    S = FORMAT_SCOPES_TESTED
+    D = ("workbook", "dashboards")
+
+    def findings(path):
+        df = validate_workbook(str(path))
+        return set(zip(df["check"], df["datasource"], df["detail"]))
+
+    def tree(path):
+        return etree.tostring(TwbParser(str(path)).xml_doc.getroot())
+
+    failures = []
+    made = applied = 0
+    for n, path in enumerate(FILES):
+        if path.name in KNOWN_TEMPLATE_STYLE_ISSUES:
+            continue
+        work = tmp_path / f"w{n}"
+        work.mkdir()
+        book = work / "book.twb"
+        shutil.copy(path, book)
+        try:
+            extracted = extract_style(TwbParser(str(book)), scopes=S, palettes=False)
+            plain = make_template(str(book), output_path=str(work / "plain.twbx"))
+            plain_tree = tree(plain)
+            plan = plan_style(TwbParser(plain), extracted, scopes=S)
+            adds = set(plan[plan["action"] == "add"]["scope"])
+            odd = set(plan["action"]) - {"same", "skip", "no-target", "add"}
+            if odd or adds - {"dashboards", "sheets"}:
+                failures.append(f"{path.name}: self-style plans {sorted(odd)} {sorted(adds)}")
+                continue
+            own = make_template(str(book), output_path=str(work / "own.twbx"), style=extracted, style_scopes=S)
+            if not adds and tree(own) != plain_tree:
+                failures.append(f"{path.name}: a self-style changed the template with nothing to add")
+                continue
+            forced = make_template(str(book), output_path=str(work / "forced.twbx"), style=extracted,
+                                   style_scopes=("workbook",), style_force=True)
+            if tree(forced) != plain_tree:
+                failures.append(f"{path.name}: a forced workbook-scope self-style changed the template")
+                continue
+            styled = make_template(str(book), output_path=str(work / "styled.twbx"), style=fixed, style_scopes=D)
+            make_template(str(book), output_path=str(work / "styled-sheets.twbx"), style=fixed, style_scopes=S)
+            made += 1
+            errors = new_schema_errors(plain, styled)
+            if errors or findings(styled) - findings(plain) or findings(work / "styled-sheets.twbx") - findings(plain):
+                failures.append(f"{path.name}: styled template {errors[:2]} {sorted(findings(styled) - findings(plain))[:2]}")
+                continue
+            template = load_template(plain)
+            entry = next((e for e in template.manifest["datasources"] if e["fields"]), None)
+            if entry is None:
+                continue
+            csv_path = work / "d.csv"
+            with open(csv_path, "w", newline="", encoding="utf-8") as fh:
+                csv.writer(fh).writerow([f["remote"] for f in entry["fields"]])
+            base = apply_template(template, str(csv_path), datasource=entry["name"], allow_missing=True,
+                                  output_path=str(work / "base.twbx"))
+            out = apply_template(template, str(csv_path), datasource=entry["name"], allow_missing=True,
+                                 output_path=str(work / "out.twbx"), style=fixed, style_scopes=D)
+            carried = apply_template(load_template(styled), str(csv_path), datasource=entry["name"], allow_missing=True,
+                                     output_path=str(work / "carried.twbx"))
+            applied += 1
+            for label, got in (("apply --style", out), ("apply of a styled template", carried)):
+                errors = new_schema_errors(base, got)
+                if errors or findings(got) - findings(base):
+                    failures.append(f"{path.name}: {label} {errors[:2]} {sorted(findings(got) - findings(base))[:2]}")
+        except Exception as e:   # noqa: BLE001 - the point is that nothing may raise
+            failures.append(f"{path.name}: raised {e!r}")
+    assert not failures, "\n".join(failures)
+    print(f"workbooks: {len(FILES)}; styled templates made: {made}; applied with a style: {applied}")
