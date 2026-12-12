@@ -51,6 +51,8 @@ _TPS = """<?xml version='1.0'?>
 </workbook>
 """
 
+FORMAT_FILE = ROOT / "tests" / "fixtures" / "style" / "format.style.json"   # small and made up: fonts, dashboard formats
+
 _CSV = ("State,Region,Category,Sub_Category,Sales Amount,Order Date\n"
         "Ohio,East,Furniture,Chairs,120.5,2026-01-03\n"
         "Texas,Central,Technology,Phones,99.0,2026-01-04\n")
@@ -81,10 +83,12 @@ def _inputs(tmp: Path, source: Path = CORPUS) -> dict:
     tps.write_text(_TPS, encoding="utf-8")
     csv = tmp / "new-sales.csv"
     csv.write_text(_CSV, encoding="utf-8")
-    return {"wb": wb, "target": target, "tps": tps, "csv": csv}
+    fmt = tmp / "brand-formats.style.json"
+    shutil.copyfile(FORMAT_FILE, fmt)
+    return {"wb": wb, "target": target, "tps": tps, "csv": csv, "fmt": fmt}
 
 
-def capture(out: Path, files: dict, version: str = "") -> list[str]:
+def capture(out: Path, files: dict, version: str = "", only: frozenset = frozenset()) -> list[str]:
     from playwright.sync_api import sync_playwright
 
     from py_tbparse import webgui
@@ -98,6 +102,8 @@ def capture(out: Path, files: dict, version: str = "") -> list[str]:
     names: list[str] = []
 
     def shot(page, name):
+        if only and name not in only:
+            return
         page.add_style_tag(content=_FREEZE)
         page.evaluate("() => { const t = document.getElementById('status'); if (t) t.classList.remove('show');"
                       " if (document.activeElement && document.activeElement.blur) document.activeElement.blur(); }")
@@ -198,6 +204,27 @@ def capture(out: Path, files: dict, version: str = "") -> list[str]:
         shot(page, "guide-dashboards.png")
         page.close()
 
+        page = new_page(browser, height=1000)
+        load(page)
+        go(page, "dashboards")
+        page.locator("#tableWrap tbody tr[data-pos]").first.click()
+        page.wait_for_selector("#layoutPanel .lp-list", timeout=10000)
+        page.wait_for_function("() => { const f = document.querySelector('#layoutPanel .lp-fig');"
+                               " return !f || f.dataset.settled === '1' }", timeout=10000)
+        time.sleep(0.8)
+        shot(page, "guide-layout-panel.png")
+        page.close()
+
+        page = new_page(browser, height=1000)
+        load(page)
+        go(page, "styles")
+        page.set_input_files("#styFile", str(files["fmt"]))
+        page.wait_for_selector("#fmtPlanSummary", timeout=15000)
+        time.sleep(0.8)
+        scroll_to(page, "#fmtScopes", margin=70)
+        shot(page, "guide-formatting.png")
+        page.close()
+
         page = new_page(browser, mode="dark")
         load(page)
         page.click("#themeBtn")
@@ -244,6 +271,7 @@ def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--out", default=str(ROOT / "docs"), help="folder for the PNGs (default: docs/)")
     ap.add_argument("--workbook", default=str(CORPUS), help="the example workbook (default: the corpus copy)")
+    ap.add_argument("--only", default="", help="comma-separated PNG names: write only these (the rest are still driven)")
     ap.add_argument("--version", default="", help="version shown in the page header (default: pyproject.toml's)")
     args = ap.parse_args()
     source = Path(args.workbook)
@@ -251,7 +279,8 @@ def main() -> int:
         print("missing", source, "- run scripts/fetch_corpus.py first, or pass --workbook")
         return 1
     with tempfile.TemporaryDirectory() as tmp:
-        names = capture(Path(args.out), _inputs(Path(tmp), source), args.version)
+        names = capture(Path(args.out), _inputs(Path(tmp), source), args.version,
+                         frozenset(n.strip() for n in args.only.split(",") if n.strip()))
     print(f"captured {len(names)} screenshots in {args.out}")
     return 0
 
