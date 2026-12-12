@@ -53,6 +53,15 @@ def _problem(exc: Exception) -> str:
 
 # ------------------------------------------------------------- summaries --
 
+def _style_summary(entry) -> Optional[dict]:
+    """The style a template carries, as the page shows it: names and counts only (no values)."""
+    if not isinstance(entry, dict):
+        return None
+    return {"name": entry.get("name"), "sha256": str(entry.get("sha256") or "")[:12], "scopes": entry.get("scopes"),
+            "force": bool(entry.get("force")), "applied": entry.get("applied"), "skipped": entry.get("skipped"),
+            "titles": bool(entry.get("titles")), "values_stored": isinstance(entry.get("values"), dict)}
+
+
 def template_summary(t: Template, *, label: str) -> dict:
     """What the page shows once a template is chosen. `label` is the file name only: no server path ever
     goes into the result."""
@@ -70,7 +79,7 @@ def template_summary(t: Template, *, label: str) -> dict:
     except Exception as e:   # a rule that crashes must not turn the page into a 500
         findings = [{"check": "template-check", "severity": "error", "detail": f"the template check failed: {_problem(e)}"}]
     return {"name": t.name, "description": t.manifest.get("description"), "id": t.id, "revision": t.revision,
-            "manifest_version": t.manifest.get("version"), "label": label, "datasources": datasources,
+            "manifest_version": t.manifest.get("version"), "style": _style_summary(t.manifest.get("style")), "label": label, "datasources": datasources,
             "parameters": parameters, "tokens": _rows(t.tokens()), "findings": findings}
 
 
@@ -280,7 +289,8 @@ def _free_name(out_dir: Path, name: str) -> str:
 
 def apply(t: Template, d: DataSource, out_dir: str, *, data_path: Optional[str] = None, datasource: Optional[str] = None,
           mapping: Optional[dict] = None, params: Optional[dict] = None, tokens: Optional[dict] = None,
-          allow_missing: bool = False) -> dict:
+          allow_missing: bool = False, style=None, style_scopes=None, style_force: bool = False,
+          style_on_clash: str = "skip") -> dict:
     """Make the workbook in `out_dir` and return `{name, path, size, report}`. Never overwrites: a name already
     taken gets `_2`, `_3` and so on. `data_path` is what goes into the output's connection (see
     `output_data_path`); the data is read from `d.path` either way. Raises `TemplateError` for what `plan` would
@@ -296,7 +306,9 @@ def apply(t: Template, d: DataSource, out_dir: str, *, data_path: Optional[str] 
     name = _free_name(out, Path(_t.default_output_path(t, target)).name)
     path = _t.apply_template(t, target, mapping=frame, params=params or None, output_path=str(out / name),
                              datasource=datasource, allow_missing=allow_missing, report=report,
-                             tokens=tokens or None)
+                             tokens=tokens or None,
+                             **({"style": style, "style_scopes": style_scopes, "style_force": style_force,
+                                 "style_on_clash": style_on_clash} if style is not None else {}))
     report["data_findings"] = len(findings)
     return {"name": name, "path": path, "size": Path(path).stat().st_size,
             "report": {k: _plain(v) if not isinstance(v, (list, dict)) else v for k, v in report.items()}}
