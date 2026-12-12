@@ -20,6 +20,7 @@ import pandas as pd
 from lxml import etree
 
 from .errors import OutputRefusedError, UsageError
+from .style import FORMAT_SCOPES, StyleError, StyleUsageError
 from ._xml import PathLike
 from .connections import is_target_file
 from .templates import (
@@ -30,14 +31,16 @@ from .templates import (
     load_mapping,
     load_template,
     resolve_apply,
+    resolve_carried_style,
 )
 
 DEFAULT_PATTERNS = ("*.csv", "*.tsv", "*.xlsx", "*.xlsm", "*.target.json")
 SUMMARY_COLUMNS = ["input", "output", "status", "mapped", "missing", "broken_sheets", "warnings", "error"]
+STYLE_SUMMARY_COLUMNS = ["style_added", "style_kept", "style_forced", "style_unwritten"]   # only with a style
 SUMMARY_NAME = "summary.csv"
 _SIDECAR_RESERVED = ("file", "sheet")
 # what a bad file can raise: it is reported, never allowed to stop the others
-_FILE_ERRORS = (TemplateError, ValueError, OSError, KeyError, zipfile.BadZipFile, etree.XMLSyntaxError,
+_FILE_ERRORS = (TemplateError, StyleError, ValueError, OSError, KeyError, zipfile.BadZipFile, etree.XMLSyntaxError,
                 pd.errors.ParserError)
 
 
@@ -151,17 +154,35 @@ def _apply_one(job: dict) -> dict:
                             f"({share:.0%}, needs {job['min_mapped']:.0%})")
             row["warnings"] = "; ".join(notes)
             return row
+        style_kw = {}
+        report: dict = {}
+        if job.get("style") is not None:
+            style_kw = dict(style=job["style"], style_scopes=job["style_scopes"], style_force=job["style_force"],
+                            style_on_clash=job["style_on_clash"], style_palettes=job["style_palettes"])
         out = apply_template(template, plan.data, mapping=plan.mapping, params=plan.params,
                              output_path=job["output"], datasource=entry["name"],
                              allow_missing=job["min_mapped"] is not None, overwrite=job["overwrite"],
-                             answers=job["answers"], profile=job["profile"], experimental=job["experimental"], tokens=plan.tokens)
+                             answers=job["answers"], profile=job["profile"], experimental=job["experimental"],
+                             tokens=plan.tokens, report=report, **style_kw)
         row.update(output=os.path.basename(out), status="ok")
+        if "style" in report:
+            s = report["style"]
+            row.update(style_added=len(s["added"]), style_kept=len(s["skipped"]), style_forced=len(s["forced"]),
+                       style_unwritten=len(s["unsupported"]) + len(s["no_target"]))
     except FileExistsError as e:
         row.update(status="skipped", error=f"{e} (pass overwrite to replace it)")
     except _FILE_ERRORS as e:
         row["error"] = str(e)
     row["warnings"] = "; ".join(notes)
     return row
+
+
+def _frame(rows: list[dict], columns: list[str]) -> pd.DataFrame:
+    table = pd.DataFrame(rows, columns=columns)
+    for c in STYLE_SUMMARY_COLUMNS:
+        if c in table:
+            table[c] = table[c].astype("Int64")      # a file with no style result stays empty, not 3.0
+    return table
 
 
 class BatchStopped(TemplateError):
@@ -191,6 +212,11 @@ def apply_template_folder(
     summary_path: Union[str, os.PathLike, bool, None] = None,
     experimental: bool = False,
     tokens: Optional[dict[str, str]] = None,
+    style=None,
+    style_scopes=("workbook", "dashboards"),
+    style_force: bool = False,
+    style_on_clash: str = "skip",
+    style_palettes: bool = False,
 ) -> pd.DataFrame:
     """Make one workbook per data file in `directory` from `template`; return the summary, one row per file.
 
@@ -209,6 +235,13 @@ def apply_template_folder(
     uses that many processes (at most the CPU count); files are independent, so the result is the same.
     A `*.target.json` file (see `connections.load_target`) is a database table: one workbook per target, so one
     template serves many customers on one database (a different `dbname` or `schema` in each file).
+
+    `style` (and `style_scopes`, `style_force`, `style_on_clash`, `style_palettes`, as for `apply_template`) is read
+    once and written onto every output. A file whose style plan has a `fail` row (`style_on_clash="fail"`) is a
+    `status="error"` row and nothing is written for it. With a style the summary has four more columns:
+    `style_added`, `style_kept` (formats the template already had, left as they were), `style_forced` and
+    `style_unwritten` (unsupported or without a target). A bad style, an unknown scope, or `style_force` with
+    `style_on_clash="fail"` raises before any file is made.
     """
     if on_error not in ("skip", "stop"):
         raise UsageError("on_error must be 'skip' or 'stop'")
@@ -216,6 +249,14 @@ def apply_template_folder(
         raise UsageError("min_mapped is a share between 0 and 1")
     if not Path(directory).is_dir():
         raise FileNotFoundError(f"no such folder: {directory}")
+    if style is not None:
+        if style_force and style_on_clash == "fail":
+            raise StyleUsageError("style_force and style_on_clash='fail' contradict each other: force replaces what 'fail' refuses")
+        bad = [x for x in style_scopes if x not in FORMAT_SCOPES]
+        if bad:
+            raise StyleError(f"unknown scope {bad[0]!r}; choose from {', '.join(FORMAT_SCOPES)}")
+        style = resolve_carried_style(style, style_palettes)     # read (or extracted) once, for every file
+    columns = SUMMARY_COLUMNS + (STYLE_SUMMARY_COLUMNS if style is not None else [])
     template_path = template.path if isinstance(template, Template) else str(template)
     loaded = template if isinstance(template, Template) else load_template(template_path)
     sidecar = read_inputs(inputs, loaded) if inputs else {}
@@ -244,7 +285,8 @@ def apply_template_folder(
             "params": {**(params or {}), **extra.get("params", {})}, "datasource": datasource, "answers": answers,
             "tokens": {**(tokens or {}), **extra.get("tokens", {})},
             "profile": profile, "sheet": extra.get("sheet") or sheet, "min_mapped": min_mapped, "overwrite": overwrite,
-            "experimental": experimental,
+            "experimental": experimental, "style": style, "style_scopes": tuple(style_scopes),
+            "style_force": style_force, "style_on_clash": style_on_clash, "style_palettes": style_palettes,
         })
     workers = max(1, min(int(workers), os.cpu_count() or 1, len(jobs) or 1))
     if workers > 1 and on_error == "skip":
@@ -258,11 +300,11 @@ def apply_template_folder(
             if on_error == "stop" and result["status"] != "ok":
                 rows += results
                 if summary is not None:
-                    pd.DataFrame(rows, columns=SUMMARY_COLUMNS).to_csv(summary, index=False)
+                    _frame(rows, columns).to_csv(summary, index=False)
                 raise BatchStopped(f"{result['input']}: {result['error']}",
                                    written=sum(1 for r in results if r["status"] == "ok"))
     rows += results
-    table = pd.DataFrame(rows, columns=SUMMARY_COLUMNS)
+    table = _frame(rows, columns)
     if summary is not None:
         table.to_csv(summary, index=False)
     return table
