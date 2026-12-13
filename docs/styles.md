@@ -15,7 +15,7 @@ Part of [py-tbparse](https://github.com/DDSNA/py-tbparse).
 - In a workbook: `<workbook><preferences><color-palette name=".." type="..">` with one `<color>#RRGGBB</color>` per colour.
 - In `Preferences.tps` (folder `My Tableau Repository`, under Documents): the same element. Restart Tableau Desktop after changing it. Edit Colors shows at most 20 colours per palette.
 - Palette types are `regular`, `ordered-sequential` and `ordered-diverging`.
-- Not read: the unnamed colour ramps inside a sheet's colour encoding, and Tableau's built-in palettes (`green_10_0` and so on).
+- Not read by default: the unnamed colour ramps inside a sheet's colour encoding (read only with `--include-inline`, see [Colour ramps inside a workbook](#colour-ramps-inside-a-workbook)), and Tableau's built-in palettes (`green_10_0` and so on, never read).
 
 ## Command line
 
@@ -26,6 +26,7 @@ py-tbparse style import acme.style.json Preferences.tps              # the plan 
 py-tbparse style import acme.style.json Preferences.tps --write      # writes Preferences_palettes.tps beside it
 py-tbparse style import acme.style.json report.twbx --write -o report_acme.twbx
 py-tbparse style check Preferences_palettes.tps                      # problems in a .tps or .style.json
+py-tbparse style show brand.twb --include-inline                     # also list the colour ramps inside sheets (adds origin, sheet, field)
 ```
 
 `SRC` and `LIB` can each be a `.twb`, `.twbx`, `.tps` or `.style.json`. The target of `import` is a `.tps`, `.twb` or `.twbx`; the output keeps its extension and defaults to `<name>_palettes.<ext>` beside it. A `.twbx` output keeps every other file of the package as it was.
@@ -36,9 +37,30 @@ py-tbparse style check Preferences_palettes.tps                      # problems 
 - Exit codes: 0 fine; 1 `check` found problems in a readable file, or a dry run of `import` where a name clashes under `--on-clash fail`; 2 a wrong output suffix (for `check`: a file that is not a `.tps` or `.style.json`); 4 an error (for `check`: the file is missing or is not JSON or XML); 5 output exists, or a clash under `--on-clash fail` with `--write`; 7 some palette was invalid but the rest was written. Every command's codes: [cli.md](cli.md#exit-codes).
 - Everything else in the target is kept: other `<preference>` elements, unknown elements in a `.tps`, all sheets and formats. A workbook is written again as a whole by the XML library, so quoting and spacing of the whole file can change, as with `rename`.
 
+## Colour ramps inside a workbook
+
+A sheet's colour legend can carry its own colour ramp (`<encoding attr='color' type='custom-interpolated'>` with an unnamed `<color-palette>` inside). Those ramps are not palettes of the workbook and are not read unless you ask. `--include-inline` on `style show`, `style export` and `style import` (library: `include_inline=True`) reads them as palettes with a name py-tbparse makes up. It is off by default, so no existing output changes. Spec: [specs/wp7-1b-ramps-to-palettes.md](specs/wp7-1b-ramps-to-palettes.md).
+
+**It recolours nothing.** The ramps are written as named palettes, in the colour picker's list; the sheets keep their own ramps exactly as they are (no `<worksheet>` byte changes), and no sheet is pointed at the new palette. That is a different job and is not built.
+
+```bash
+py-tbparse style show report.twb --include-inline                         # named palettes, then the ramps; columns origin, sheet, field
+py-tbparse style export report.twb --include-inline -o report.style.json  # or .tps; --palette "<generated name>" picks some
+py-tbparse style import report.twb report.twb --include-inline            # the plan only: what would be added to the same workbook
+py-tbparse style import report.twb report.twb --include-inline --write -o report_ramps.twb
+```
+
+- **Names.** `<workbook stem> <field caption> ramp`: the stem is the workbook's file name without its extension; the caption comes from the field of the ramp's encoding (`[datasource].[field]`, a derivation such as `none:...:nk` stripped, the caption looked up in that datasource). Without a caption the field's own name is used; for a field named `Calculation_<digits>` the sheet's name; when the field cannot be read, `<stem> ramp N` (N counts the workbook's ramps from 1). Whitespace is collapsed and control characters removed, nothing else. A ramp that has a name in the workbook keeps it. Names are not stable: renaming a field or the file changes them, so a second import after such a change can meet a clash or add another copy. Dry run first.
+- **Identical ramps** (same type and colours) on several sheets become one palette, the first one's name; the others are listed as `duplicate`. A ramp whose type and colours equal a palette the workbook already has (named under any name) is a `duplicate` of that palette too, which is what makes a second `import WB WB --include-inline` on the written file all "already there" even when the file was renamed. Two different ramps with one name get ` (2)`, ` (3)`. This is not governed by `--on-clash`; a name already used in the target is (default `fail`, the same four policies as for every palette).
+- **Settings that are not part of a palette** are dropped: `reverse`, `num-steps` (stepped colour), `center`, `min`, `max` and `symmetric` belong to the sheet's encoding. The colours are written in the order stored in the workbook. The count is in the report (`report["inline"]["settings_dropped"]`) and in a stderr line of `export` and `import`: "N colour ramp(s) written as named palettes; their sheets still use their own ramps; ramp settings (reverse, steps, centre) are not part of a palette (M ramps had some)".
+- A ramp with a bad colour or none is `invalid` and never written (exit 7 when the rest was written); more than 20 colours is a warning (Edit Colors shows 20) and all colours are kept.
+- `style extract`, `style check` and `template make --with-style` do not read ramps, so their style files are byte-identical to before. `--include-inline` on `apply` or `extract` is an unknown option (exit 2). A style file with palettes only stays version 1, and its palettes carry no origin.
+- A `.tps` or `.style.json` source holds no ramps and is read as before when `--include-inline` is given, so one command line can mix sources.
+- Corpus (200 workbooks, a census, not a promise for other workbooks): 19 ramps in 10 workbooks, all unnamed and `custom="true"`, all sequential or diverging, one with more than 20 colours. `tests/test_corpus_ramps.py` checks that every `<color-palette>` of the corpus is either under `<preferences>` or under an encoding, that exports read back the same, that a self-import leaves every `<worksheet>` byte-equal and adds no schema error (`new_schema_errors`), and that a second self-import of the output (same file name) is all "already there". The result is schema-valid, not opened in Tableau.
+
 ## In the GUI
 
-The **Styles** view of `py-tbparse-gui` does the same on the open workbook. It has three cards, and the first two are about palettes: list its palettes with colour chips and the `check` results, export the ticked ones as a style file or a `Preferences_palettes.tps` (downloads only), and add the palettes of an uploaded `*.style.json` or `.tps` with the clash policy chosen on the page (default `fail`, plan and clash list shown first). It writes nothing on the server, so it never changes the open workbook or your `Preferences.tps`; the result is a download. The third card, **Formatting**, shows what `style extract` would read from the open workbook (**Download as style file** saves it) and applies the formatting of an uploaded style file as a download, with the plan shown first; **Replace formats the workbook already has** is `--force`, and Sheets is not ticked unless you tick it. It adds or changes formats, recolours no marks, and the result is schema-valid, not opened in Tableau. See [the GUI page](gui.md#styles).
+The **Styles** view of `py-tbparse-gui` does the same on the open workbook. It has three cards, and the first two are about palettes: list its palettes with colour chips and the `check` results, export the ticked ones as a style file or a `Preferences_palettes.tps` (downloads only), and add the palettes of an uploaded `*.style.json` or `.tps` with the clash policy chosen on the page (default `fail`, plan and clash list shown first). It writes nothing on the server, so it never changes the open workbook or your `Preferences.tps`; the result is a download. A checkbox, **Also list the colour ramps inside sheets**, adds the workbook's colour ramps to the list (an `origin` text, "ramp on sheet X", under the generated name) so they can be ticked and exported; there is no action in the app that writes them into the workbook (use `style import WB WB --include-inline` for that). The third card, **Formatting**, shows what `style extract` would read from the open workbook (**Download as style file** saves it) and applies the formatting of an uploaded style file as a download, with the plan shown first; **Replace formats the workbook already has** is `--force`, and Sheets is not ticked unless you tick it. It adds or changes formats, recolours no marks, and the result is schema-valid, not opened in Tableau. See [the GUI page](gui.md#styles).
 
 ## The style file
 
@@ -46,7 +68,7 @@ The **Styles** view of `py-tbparse-gui` does the same on the open workbook. It h
 
 ## From Python
 
-`extract_style`, `format_table`, `style_warnings`, `plan_style`, `build_styled`, `apply_style` (formatting, below), `read_palettes`, `palettes_table`, `export_palettes`, `import_palettes`, `plan_palette_import`, `build_with_palettes`, `tps_bytes`, `make_style`, `save_style`, `load_style`, `check_style_file`, and for bytes instead of files `build_export`, `palettes_from_bytes`, `palette_records` and `palette_problems`, all in `py_tbparse` (module `py_tbparse.style`; errors are `StyleError`, a `ValueError`).
+`extract_style`, `format_table`, `style_warnings`, `plan_style`, `build_styled`, `apply_style` (formatting, below), `read_palettes`, `inline_ramps` (the ramps inside sheets; `read_palettes`, `palette_records`, `palettes_table`, `build_export` and `export_palettes` take `include_inline=True`), `palettes_table`, `export_palettes`, `import_palettes`, `plan_palette_import`, `build_with_palettes`, `tps_bytes`, `make_style`, `save_style`, `load_style`, `check_style_file`, and for bytes instead of files `build_export`, `palettes_from_bytes`, `palette_records` and `palette_problems`, all in `py_tbparse` (module `py_tbparse.style`; errors are `StyleError`, a `ValueError`).
 
 ## Formatting (fonts and workbook rules)
 
@@ -104,7 +126,7 @@ Opt-in, decided by the owner on 2026-12-12 (slice 4, [specs/wp7-4-style-followup
 
 ## Not covered
 
-Recolouring marks, per-value colours, device layouts, pane styles, logos and number formats. Those are bound to fields, values or positions in a workbook (`docs/style-model.md` has the evidence). Carrying a style in a template (`template make --with-style`, `template apply --style`) is slice 3: see [templates.md](templates.md#carry-a-style).
+Recolouring marks and pointing a sheet at a palette (also for the colour ramps above: they are copied as palettes, the sheet keeps its own), per-value colours, device layouts, pane styles, logos and number formats. Those are bound to fields, values or positions in a workbook (`docs/style-model.md` has the evidence). Carrying a style in a template (`template make --with-style`, `template apply --style`) is slice 3: see [templates.md](templates.md#carry-a-style).
 
 ## Assumptions nobody has checked in Tableau
 
@@ -124,3 +146,7 @@ Recolouring marks, per-value colours, device layouts, pane styles, logos and num
 **The check list for formatting** is rows 42 (workbook fonts), 43 (dashboard roles), 44 (kept versus `--force`) and 45 (sheet formats) of [tableau-check.md](tableau-check.md); `python scripts/make_tableau_check_pack.py DIR` makes their files and `commands.txt`. The Formatting card in the GUI runs the same code as the command line and has no row of its own. No row has been run: every formatting result here is schema-valid, not opened in Tableau.
 13. (Title runs) A run's own `fontname`, `fontsize`, `fontcolor`, `bold`, `italic` and `underline` set by `--scope titles` are shown by Tableau on sheet and dashboard titles, and an attribute a run already had wins or loses against workbook fonts in a way nobody has checked. Row 49 of [tableau-check.md](tableau-check.md) is the owner's check.
 14. (Updates) A style written by `template update` (stored with the old workbook, or given with `--style`) behaves like one written by `template apply`. Not checked; rows 51 and 52 of [tableau-check.md](tableau-check.md).
+15. (Colour ramps) A named palette in `<preferences>` whose colours equal a sheet's inline ramp is offered in the colour picker of that sheet's legend (the sequential or the diverging list, by its type). Not observed; row 53 of [tableau-check.md](tableau-check.md).
+16. (Colour ramps) Tableau accepts a palette named by py-tbparse (workbook stem and field caption, with spaces and any script) without complaint, and compares names case-sensitively. Not observed; rows 53 and 54.
+17. (Colour ramps) There is no name-length limit that the generated names exceed; a name with a leading or trailing space is not produced (the rule collapses whitespace). Not observed.
+18. (Colour ramps) The colour order stored in an inline ramp is the order the picker should show for the exported palette, also for ramps with `reverse` or `num-steps`. Not observed; rows 55 and 56 are the owner's check.

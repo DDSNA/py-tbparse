@@ -191,7 +191,7 @@ _LIBRARY_KEYS = {
     "/library/clear": frozenset(),
 }
 _STYLE_KEYS = {
-    "/style/export": frozenset({"select", "format", "name"}),
+    "/style/export": frozenset({"select", "format", "name", "include_inline"}),
     "/style/plan": frozenset({"on_clash", "offset", "limit"}),
     "/style/add": frozenset({"on_clash"}),
     "/style/clear": frozenset(),
@@ -1278,16 +1278,30 @@ def _sty_page(qs_or_payload, get) -> tuple[int, int]:
 
 def _sty_row(r: dict) -> dict:
     colors = r.get("colors") if isinstance(r.get("colors"), list) else []
-    return {"name": r.get("name") or "", "type": r.get("type") or "", "n_colors": len(colors),
-            "colors": [str(c) for c in colors[:_CHIPS_SHOWN]], "status": r["status"], "reason": r.get("reason") or ""}
+    row = {"name": r.get("name") or "", "type": r.get("type") or "", "n_colors": len(colors),
+           "colors": [str(c) for c in colors[:_CHIPS_SHOWN]], "status": r["status"], "reason": r.get("reason") or ""}
+    if r.get("origin") == "inline":
+        row.update(origin="inline", sheet=r.get("sheet") or "")
+    return row
+
+
+def _style_inline_flag(value, what: str = "inline") -> bool:
+    """The checkbox of the Styles view: `1`/`0` in a query, true/false in a JSON body; anything else is refused."""
+    if value in (None, "", "0", False):
+        return False
+    if value in ("1", True):
+        return True
+    raise UsageError(f"{what} must be 1 or 0" if isinstance(value, str) else f"{what} must be true or false")
 
 
 def _style_palettes_answer(qs: dict) -> dict:
-    records = [r for r in _style.palette_records(_STATE["parser"]) if not r.get("_skip")]
+    inline = _style_inline_flag((qs.get("inline") or [""])[0])
+    every = _style.palette_records(_STATE["parser"], include_inline=inline)
+    records = [r for r in every if not r.get("_skip")]
     text = (qs.get("q") or [""])[0].strip().lower()
     rows = [r for r in records if text in (r.get("name") or "").lower()] if text else records
     offset, limit = _sty_page(qs, lambda k, d: (qs.get(k) or [d])[0])
-    problems = _style.palette_problems(_style.palette_records(_STATE["parser"]))
+    problems = _style.palette_problems([r for r in every if r.get("origin") != "inline"])
     if not records:
         problems = []          # a workbook without palettes is normal; the "none found" line is for a .tps
     return {
@@ -1296,6 +1310,7 @@ def _style_palettes_answer(qs: dict) -> dict:
         # names that can be exported (valid palettes) for "select all that match"
         "names": [r["name"] for r in rows if r["status"] in ("ok", "warning")] if (qs.get("names") or [""])[0] == "1" else [],
         "problems": problems[:100], "problem_count": len(problems),
+        "inline_found": sum(r.get("origin") == "inline" and r["status"] != "duplicate" for r in every) if inline else None,
     }
 
 
@@ -1320,7 +1335,11 @@ def _style_export(payload: dict) -> tuple[bytes, str]:
         raise UsageError("name must be text")
     if len(name) > MAX_NAME:
         raise UsageError(f"'name' is longer than {MAX_NAME} characters")
-    data = _style.build_export([_STATE["parser"]], "tps" if fmt == "tps" else "json", select=select, name=name or None)
+    inline = payload.get("include_inline", False)
+    if not isinstance(inline, bool):
+        raise UsageError("include_inline must be true or false")
+    data = _style.build_export([_STATE["parser"]], "tps" if fmt == "tps" else "json", select=select, name=name or None,
+                               include_inline=inline)
     return data, _style_filename(name or _workbook_stem(), fmt)
 
 
@@ -1943,7 +1962,14 @@ class Handler(BaseHTTPRequestHandler):
 
         if parsed.path == "/style/state":
             st = _STATE["sty"]
-            self._send_json({"file": st.get("summary") if st else None})
+            parser = _STATE["parser"]
+            found = None
+            if parser is not None:
+                try:
+                    found = sum(r["status"] != "duplicate" for r in _style.inline_ramps(parser))
+                except Exception:
+                    found = None
+            self._send_json({"file": st.get("summary") if st else None, "inline_found": found})
             return
 
         if parsed.path in ("/copy/dashboards", "/copy/sheets"):

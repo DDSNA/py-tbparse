@@ -10,6 +10,7 @@ Nothing here has been opened in Tableau. The inputs are committed files, no corp
                                             (a workbook Tableau wrote; one CSV-style table)
     tests/fixtures/library/*.twb            library import
     tests/fixtures/style/palettes.twb       the palettes
+    tests/fixtures/style/ramps-check*.twb   colour ramps inside two sheets (copies of filtering.twb, hand-edited)
     tests/fixtures/style/format-*.twb       the fonts (copies of filtering.twb, hand-edited) and format.style.json
 
 The files are numbered; the list of what to look at is docs/tableau-check.md. A `results.csv` with one row per
@@ -46,10 +47,14 @@ FORMAT_BOILERPLATE = "tests/fixtures/style/format-boilerplate.twb"
 FORMAT_SHEET_HEADER = "tests/fixtures/style/format-sheet-header.twb"
 FORMAT_TITLES_SOURCE = "tests/fixtures/style/format-titles-source.twb"
 FORMAT_TITLES_TARGET = "tests/fixtures/style/format-titles-target.twb"
+RAMPS_CHECK = "tests/fixtures/style/ramps-check.twb"
+RAMPS_REVERSE = "tests/fixtures/style/ramps-check-reverse.twb"
+RAMPS_STEPS = "tests/fixtures/style/ramps-check-steps.twb"
 
 
 INPUTS = (DEMO, FILTERING, LIB_SOURCE, LIB_TARGET, PALETTES, FORMAT_STYLE, FORMAT_BARE, FORMAT_TARGET,
-          FORMAT_BOILERPLATE, FORMAT_SHEET_HEADER, FORMAT_TITLES_SOURCE, FORMAT_TITLES_TARGET)
+          FORMAT_BOILERPLATE, FORMAT_SHEET_HEADER, FORMAT_TITLES_SOURCE, FORMAT_TITLES_TARGET,
+          RAMPS_CHECK, RAMPS_REVERSE, RAMPS_STEPS)
 
 
 def steps(out: Path) -> list[tuple[str, list[str]]]:
@@ -57,7 +62,7 @@ def steps(out: Path) -> list[tuple[str, list[str]]]:
     the repository root for the inputs and `out` for the outputs."""
     o = str
     (DEMO, FILTERING, LIB_SOURCE, LIB_TARGET, PALETTES, STYLE, BARE, TARGET,
-     BOILER, SHEET_HEADER, TITLES_SOURCE, TITLES_TARGET) = (str(ROOT / p) for p in INPUTS)
+     BOILER, SHEET_HEADER, TITLES_SOURCE, TITLES_TARGET, RAMPS, RAMPS_REV, RAMPS_STP) = (str(ROOT / p) for p in INPUTS)
     return [
         ("10-rename.twb", ["rename", DEMO, "--all", "--write-workbook", o(out / "10-rename.twb")]),
         ("11-prune.twb", ["prune", DEMO, "--sheets", "--write", "-o", o(out / "11-prune.twb")]),
@@ -98,6 +103,13 @@ def steps(out: Path) -> list[tuple[str, list[str]]]:
                                   "-o", o(out / "49-titles.style.json")]),
         ("49-title-runs.twb", ["style", "apply", o(out / "49-titles.style.json"), TITLES_TARGET, "--scope", "titles",
                                "--write", "-o", o(out / "49-title-runs.twb")]),
+        ("53-ramps-into-itself.twb", ["style", "import", RAMPS, RAMPS, "--include-inline", "--write",
+                                      "-o", o(out / "53-ramps-into-itself.twb")]),
+        ("54-ramps.tps", ["style", "export", RAMPS, "--include-inline", "-o", o(out / "54-ramps.tps")]),
+        ("55-ramps-reverse.twb", ["style", "import", RAMPS_REV, RAMPS_REV, "--include-inline", "--write",
+                                  "-o", o(out / "55-ramps-reverse.twb")]),
+        ("56-ramps-steps.twb", ["style", "import", RAMPS_STP, RAMPS_STP, "--include-inline", "--write",
+                                "-o", o(out / "56-ramps-steps.twb")]),
     ]
 
 
