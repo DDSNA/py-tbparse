@@ -1580,11 +1580,11 @@ def _fail_redacted(e: BaseException, secrets: list[str]) -> int:
     """``_fail`` for the live command: the message is scrubbed of the token, and an unexpected error prints only the
     frames (file, line, function) and never the source lines, local values or an exception chain."""
     from . import live
-    code = exit_code_for(e)
-    if code in (0, INTERRUPTED) or (isinstance(e, OSError) and not isinstance(e, ConnectionError)):
+    code = int(ExitCode.CRASH) if isinstance(e, live.LiveStop) else exit_code_for(e)
+    if code in (0, INTERRUPTED) or isinstance(e, OSError):
         return _fail(e)
     msg = live.redact(str(e), secrets)
-    if code == 3 and not isinstance(e, ConnectionError):
+    if code == 3 and not isinstance(e, live.LiveStop):
         print(f"internal error: {type(e).__name__}: {msg}", file=sys.stderr)
         for fr in traceback.extract_tb(e.__traceback__):
             print(f"  {fr.filename}:{fr.lineno} in {fr.name}", file=sys.stderr)

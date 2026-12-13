@@ -32,7 +32,7 @@ from typing import Any, Callable, Dict, List, Optional
 
 import pandas as pd
 
-from .errors import IntegrityError, RefusedError, UsageError
+from .errors import IntegrityError, PyTbparseError, RefusedError, UsageError
 
 ENV_NAME = "TABLEAU_PAT_NAME"
 ENV_SECRET = "TABLEAU_PAT_SECRET"
@@ -78,16 +78,22 @@ _SIGNOUT_RE = re.compile(r"^/api/[0-9]+\.[0-9]+/auth/signout$")
 _PERMISSION_CODES = ("FORBIDDEN", "UNAUTHORIZED", "PERMISSION_DENIED", "PERMISSION")
 
 
-class LiveStop(ConnectionError):
+class LiveStop(PyTbparseError):
     """The run stopped on the network side: a timeout, a connection error, a 5xx that survived the retries, a 429
-    (``rate_limited``) or the request cap. The message names no secret and no response text."""
+    (``rate_limited``) or the request cap. The message names no secret and no response text. The command line
+    gives it exit code 3 (``cli._fail_redacted``); it is a ``PyTbparseError`` only so that every error of the package
+    has one base."""
 
     def __init__(self, message: str, rate_limited: bool = False) -> None:
         super().__init__(message)
         self.rate_limited = rate_limited
 
 
-class LiveHTTPError(Exception):
+class RequestNotAllowed(UsageError):
+    """The client was asked for a method or path outside its allow list; nothing was sent (a programming error)."""
+
+
+class LiveHTTPError(PyTbparseError):
     """A refusing HTTP answer (3xx, 401, 403, 404, other 4xx); never retried. Carries the status only."""
 
     def __init__(self, status: int) -> None:
@@ -208,7 +214,7 @@ class MetadataClient:
         ok = method == "POST" and (
             path == GRAPHQL_PATH or _SIGNIN_RE.match(path) is not None or _SIGNOUT_RE.match(path) is not None)
         if not ok:
-            raise ValueError(f"the live client does not send {method} {path}")
+            raise RequestNotAllowed(f"the live client does not send {method} {path}")
 
     def _headers(self, with_token: bool) -> Dict[str, str]:
         from . import __version__

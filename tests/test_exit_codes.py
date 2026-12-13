@@ -165,6 +165,10 @@ def cases(tmp_path, monkeypatch):
         ("docs WORKBOOK", ["docs", missing], 4),
         ("docs WORKBOOK", ["docs", WENJIE, "-o", WENJIE], 5),
         ("docs WORKBOOK", ["docs", WENJIE, "--nope"], 2),
+        ("lineage WORKBOOK", ["lineage", WENJIE], 0),
+        ("lineage WORKBOOK", ["lineage", missing], 4),
+        ("lineage WORKBOOK", ["lineage", WENJIE, "-o", WENJIE], 5),
+        ("lineage WORKBOOK", ["lineage", WENJIE, "--live"], 2),
     ]
 
 

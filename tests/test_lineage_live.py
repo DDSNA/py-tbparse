@@ -338,11 +338,11 @@ def test_the_client_can_only_build_the_three_allowed_requests():
     for method, path in [("GET", "/api/3.21/auth/signin"), ("DELETE", "/api/3.21/sites/x"), ("PUT", "/api/metadata/graphql"),
                          ("POST", "/api/3.21/sites"), ("POST", "/api/3.21/workbooks/1/data"), ("POST", "/api/metadata/graphqlx"),
                          ("POST", "/api/3.21/auth/signin/../signout"), ("POST", "/")]:
-        with pytest.raises(ValueError):
+        with pytest.raises(live.RequestNotAllowed):
             c._check_allowed(method, path)
     for path in ("/api/3.21/auth/signin", "/api/3.21/auth/signout", "/api/metadata/graphql"):
         c._check_allowed("POST", path)
-    with pytest.raises(ValueError):
+    with pytest.raises(live.RequestNotAllowed):
         c._call("/api/3.21/sites")
     assert c.requests == 0, "a refused request is never counted or sent"
 
