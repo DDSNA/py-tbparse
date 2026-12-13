@@ -1,0 +1,5 @@
+{"_note": "HAND-WRITTEN: second page; not a recording.",
+ "data": {"publishedDatasourcesConnection": {"nodes": [{"name": "Sales Data", "projectName": "Default",
+   "fieldsConnection": {"pageInfo": {"hasNextPage": false, "endCursor": null}, "nodes": [
+     {"name": "Sales", "columns": [{"name": "sales_amount", "table": {"name": "orders", "schema": "public", "database": {"name": "warehouse"}}}]}
+   ]}}]}}}

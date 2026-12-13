@@ -58,7 +58,7 @@ release may rename, move or change them, with a note in the release notes.
 
 Anything not in `__all__`: names starting with an underscore, and every submodule (`py_tbparse.cli`,
 `py_tbparse.webgui`, `py_tbparse.export` and so on) even when it can be imported. The workbook export
-service behind the GUI's Export page is internal (the CLI does not offer it yet), so it is not listed here and may change at any time.
+service behind the GUI's Export page is internal (the CLI does not offer it yet), so it is not listed here and may change at any time. So is `py_tbparse.live`, the Metadata API client behind `py-tbparse lineage WORKBOOK --live`: it is the only module that can open a network connection, nothing imports it except that command, and it is documented in [live-lookup.md](live-lookup.md), not here.
 
 ### Deprecation
 

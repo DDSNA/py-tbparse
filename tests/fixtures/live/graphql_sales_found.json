@@ -1,0 +1,7 @@
+{"_note": "HAND-WRITTEN from Tableau's Metadata API documentation (Column, ColumnField, DatabaseTable); not a recording of a real server.",
+ "data": {"publishedDatasourcesConnection": {"nodes": [{"name": "Sales Data", "projectName": "Default",
+   "fieldsConnection": {"pageInfo": {"hasNextPage": false, "endCursor": null}, "nodes": [
+     {"name": "Order ID", "columns": [{"name": "order_id", "table": {"name": "orders", "schema": "public", "database": {"name": "warehouse"}}}]},
+     {"name": "Sales", "columns": [{"name": "sales_amount", "table": {"name": "orders", "schema": "public", "database": {"name": "warehouse"}}}]},
+     {"name": "Margin Calc", "columns": []}
+   ]}}]}}}

@@ -4,6 +4,10 @@ Part of [py-tbparse](https://github.com/DDSNA/py-tbparse).
 
 Two read-only commands for a workbook: `audit` lists what its author probably did not mean, and `docs` writes a Markdown data dictionary. The GUI has an [Audit view](gui.md#audit) for the audit, with the data dictionary as a download. Neither writes to the workbook, and nothing here was opened in Tableau: the commands read the XML of the `.twb`/`.twbx` and say what they find there. This is the basic level; there is no health score. [`prune`](prune.md) removes what A001, A005 and A006 report, as a dry run unless told to write a new file. JUnit, SARIF and GitHub output are described in [ci.md](ci.md).
 
+## Published data sources and lineage
+
+For a workbook that uses a published data source (a `sqlproxy` connection), py-tbparse reports the fields the workbook sees and the name of the published source. It cannot tell which database table a field comes from, because the workbook does not contain that: only the server knows. That is why the `table` column of `field-usage` can be empty and why physical lineage stops at the published data source. Offline this stays true. `py-tbparse lineage WORKBOOK --live` can ask a Tableau server's Metadata API, read-only, with a token from the environment; see [live-lookup.md](live-lookup.md). It has not run against a real server. Actual data NULL profiling is not available: not offline, and not from metadata.
+
 ## Audit
 
 ```bash

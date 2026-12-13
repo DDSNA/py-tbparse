@@ -1,0 +1,57 @@
+<?xml version='1.0' encoding='utf-8' ?>
+<!-- HAND-MADE for py-tbparse tests: written from the plan pages' description of a published data source, NOT saved by Tableau. -->
+<workbook source-build='handmade' source-platform='win' version='18.1' xmlns:user='http://www.tableausoftware.com/xml/user'>
+  <datasources>
+    <datasource caption='Sales Data' inline='true' name='sqlproxy.0a1b2c' version='18.1'>
+      <repository-location id='SalesData' path='/t/demo/datasources' revision='1.0' site='demo' />
+      <connection channel='https' class='sqlproxy' dbname='SalesData' server='tableau.example.invalid' port='443'>
+        <relation name='sqlproxy' table='[sqlproxy]' type='table' />
+        <metadata-records>
+          <metadata-record class='column'>
+            <remote-name>Order ID</remote-name>
+            <local-name>[Order ID]</local-name>
+            <parent-name>[sqlproxy]</parent-name>
+            <local-type>string</local-type>
+          </metadata-record>
+          <metadata-record class='column'>
+            <remote-name>Sales</remote-name>
+            <local-name>[Sales]</local-name>
+            <parent-name>[sqlproxy]</parent-name>
+            <local-type>real</local-type>
+          </metadata-record>
+          <metadata-record class='column'>
+            <remote-name>Margin Calc</remote-name>
+            <local-name>[Margin Calc]</local-name>
+            <parent-name>[sqlproxy]</parent-name>
+            <local-type>real</local-type>
+          </metadata-record>
+          <metadata-record class='column'>
+            <remote-name>Ghost Field</remote-name>
+            <local-name>[Ghost Field]</local-name>
+            <parent-name>[sqlproxy]</parent-name>
+            <local-type>string</local-type>
+          </metadata-record>
+        </metadata-records>
+      </connection>
+    </datasource>
+    <datasource caption='Customers' inline='true' name='sqlproxy.3d4e5f' version='18.1'>
+      <repository-location id='Customers' path='/t/demo/datasources' revision='1.0' site='demo' />
+      <connection channel='https' class='sqlproxy' dbname='Customers' server='tableau.example.invalid' port='443'>
+        <relation name='sqlproxy' table='[sqlproxy]' type='table' />
+        <metadata-records>
+          <metadata-record class='column'>
+            <remote-name>Customer Name</remote-name>
+            <local-name>[Customer Name]</local-name>
+            <parent-name>[sqlproxy]</parent-name>
+            <local-type>string</local-type>
+          </metadata-record>
+        </metadata-records>
+      </connection>
+    </datasource>
+  </datasources>
+  <worksheets>
+    <worksheet name='Sheet 1'>
+      <table><view><datasources><datasource caption='Sales Data' name='sqlproxy.0a1b2c' /></datasources></view></table>
+    </worksheet>
+  </worksheets>
+</workbook>

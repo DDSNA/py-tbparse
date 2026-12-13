@@ -1,0 +1,2 @@
+{"_note": "HAND-WRITTEN from memory of Tableau's REST API sign-in answer; not a recording of a real server. It proves the client parses this shape, not what Tableau sends.",
+ "credentials": {"site": {"id": "00000000-0000-0000-0000-000000000001", "contentUrl": "demo"}, "user": {"id": "00000000-0000-0000-0000-000000000002"}, "token": "session-token-fixture-1"}}
