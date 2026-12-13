@@ -103,13 +103,13 @@ def steps(out: Path) -> list[tuple[str, list[str]]]:
                                   "-o", o(out / "49-titles.style.json")]),
         ("49-title-runs.twb", ["style", "apply", o(out / "49-titles.style.json"), TITLES_TARGET, "--scope", "titles",
                                "--write", "-o", o(out / "49-title-runs.twb")]),
-        ("53-ramps-into-itself.twb", ["style", "import", RAMPS, RAMPS, "--include-inline", "--write",
-                                      "-o", o(out / "53-ramps-into-itself.twb")]),
-        ("54-ramps.tps", ["style", "export", RAMPS, "--include-inline", "-o", o(out / "54-ramps.tps")]),
-        ("55-ramps-reverse.twb", ["style", "import", RAMPS_REV, RAMPS_REV, "--include-inline", "--write",
-                                  "-o", o(out / "55-ramps-reverse.twb")]),
-        ("56-ramps-steps.twb", ["style", "import", RAMPS_STP, RAMPS_STP, "--include-inline", "--write",
-                                "-o", o(out / "56-ramps-steps.twb")]),
+        ("63-ramps-into-itself.twb", ["style", "import", RAMPS, RAMPS, "--include-inline", "--write",
+                                      "-o", o(out / "63-ramps-into-itself.twb")]),
+        ("64-ramps.tps", ["style", "export", RAMPS, "--include-inline", "-o", o(out / "64-ramps.tps")]),
+        ("65-ramps-reverse.twb", ["style", "import", RAMPS_REV, RAMPS_REV, "--include-inline", "--write",
+                                  "-o", o(out / "65-ramps-reverse.twb")]),
+        ("66-ramps-steps.twb", ["style", "import", RAMPS_STP, RAMPS_STP, "--include-inline", "--write",
+                                "-o", o(out / "66-ramps-steps.twb")]),
     ]
 
 
