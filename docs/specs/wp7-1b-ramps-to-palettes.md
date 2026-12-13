@@ -23,6 +23,14 @@ The coordinator asks these. Where the owner does not answer, the default is what
 | Q11 | An inline ramp that does have a non-empty `name` (not seen in the corpus). | Use that name as given (it is the author's), with the clash rules of section 5. |
 | Q12 | Release and version. | **Hold.** No version is chosen and nothing releases without the owner's word; the builder bumps nothing. |
 
+## 0.1 Owner answers (2026-12-13)
+
+1. **Scope: list, export, import** (A, B, C). Pointing sheets at the palette or recolouring (D) is not built.
+2. **Names:** `<workbook stem> <field caption> ramp`, with the fallbacks in the question above.
+3. **Inline ramps are opt-in:** `--include-inline`, off by default.
+4. **The GUI is part of this work, in the same PR** (the owner chose this over the default of a second small PR): a checkbox, an `origin` column and export only; no action that writes the open workbook.
+5. **Questions 4, 5, 7, 8, 9, 10, 11 and 12 take the defaults above:** identical ramps become one palette; encoding settings are dropped and counted; `style extract` ignores inline ramps; clash default `fail`; more than 20 colours warns and keeps; no promote command; a non-empty inline name is used as given; no release is chosen.
+
 ## 1. Scope
 
 Built (one builder PR for A, B and C; the GUI is a second small PR, Q6):
