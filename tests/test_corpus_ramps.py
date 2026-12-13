@@ -6,7 +6,6 @@ compared by hash only, and the log has totals.
 The files are not in git; fetch them with `python scripts/fetch_corpus.py`. Without them these tests skip."""
 
 import hashlib
-import resource
 import shutil
 import sys
 from pathlib import Path
@@ -181,4 +180,8 @@ def test_generated_names_are_deterministic():
                 h.update(f"{r['name']}\x00{r['status']}\x00{r['sheet']}\x01".encode("utf-8"))
         return h.hexdigest()
     assert digest() == digest()
-    print(f"peak memory so far: {resource.getrusage(resource.RUSAGE_SELF).ru_maxrss // 1024} MB")
+    try:
+        import resource                      # not on Windows
+        print(f"peak memory so far: {resource.getrusage(resource.RUSAGE_SELF).ru_maxrss // 1024} MB")
+    except ImportError:
+        pass
