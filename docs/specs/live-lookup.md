@@ -15,6 +15,18 @@ Marks: **VERIFIED** = I ran it or grepped it on that commit. **READ** = from cod
 7. **Do you have a Tableau Server or Cloud site where a throwaway test token is acceptable, and may agents never see it?** Default: **no agent gets a token.** Only the owner runs the live check rows by hand (section 6.4); no result is claimed until the owner reports it.
 8. **Is a recorded-fixture test (a fake local server) enough for CI?** Default: **yes**, and the docs say plainly that it proves the client code and not the real server.
 
+## 0.1 Owner answers (2026-12-13)
+
+These replace the defaults above where they differ. Section 7's recommendation not to build is superseded by answer 1.
+
+1. **Build the narrow lineage version now** (the owner chose this over the recommended "document the limits"): one new command `py-tbparse lineage WORKBOOK --live`, read-only, through the Tableau Metadata API, tested only against a fake local server. The export, the GUI, `audit` and `diff` stay offline.
+2. **NULL profiling: no**, never from metadata. It stays out of scope.
+3. **Credentials: environment variables only** (`TABLEAU_PAT_NAME`, `TABLEAU_PAT_SECRET`). No command-line flag, no config file, no GUI field. The secret is never logged or written.
+4. **No GUI button.**
+5. **Only the owner runs the live check rows** against a real site; no agent gets a token. CI uses the fake local server, and the docs say it does not prove real-server behaviour.
+
+Not verified, and to be said in the docs and the release note: nothing here has run against a real Tableau Server or Cloud site.
+
 ## 1. What the issue asks, and what is true today
 
 #263 listed two rows the owner could not get from the export: "Physical field-to-table lineage: Limited by SQL Proxy connection" and "Actual data NULL profiling: Outside static metadata scope". #273 asks to record what the tool can and cannot say, and to decide whether anything is worth building. This page does both.
