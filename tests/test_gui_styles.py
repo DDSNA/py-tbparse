@@ -446,7 +446,7 @@ def test_ramps_checkbox_lists_the_ramps_with_their_sheet_and_exports_them(page, 
     _styles(page, ramps)
     _rows(page, 3)
     assert not page.is_checked("#styInline")
-    assert "12 colour ramps" in page.inner_text("#styInlineCount")
+    assert "11 colour ramps" in page.inner_text("#styInlineCount")
     assert page.locator('label.sty-inline').inner_text().strip() == "Also list the colour ramps inside sheets"
     page.check("#styInline")
     _rows(page, 3 + 11)

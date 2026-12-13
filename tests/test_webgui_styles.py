@@ -531,7 +531,7 @@ def test_ramps_are_not_listed_unless_asked(server, ramps):
     assert _get(server, "/style/palettes?inline=0")[1]["total"] == 3
     # the state always carries the count of ramps the workbook has
     status, st = _get(server, "/style/state")
-    assert status == 200 and st["inline_found"] == 12
+    assert status == 200 and st["inline_found"] == 11
 
 
 def test_ramps_are_listed_with_origin_and_sheet(server, ramps):

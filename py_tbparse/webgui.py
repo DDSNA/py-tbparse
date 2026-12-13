@@ -1966,7 +1966,7 @@ class Handler(BaseHTTPRequestHandler):
             found = None
             if parser is not None:
                 try:
-                    found = len(_style.inline_ramps(parser))
+                    found = sum(r["status"] != "duplicate" for r in _style.inline_ramps(parser))
                 except Exception:
                     found = None
             self._send_json({"file": st.get("summary") if st else None, "inline_found": found})

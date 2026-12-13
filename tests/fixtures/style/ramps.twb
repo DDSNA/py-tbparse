@@ -1092,14 +1092,14 @@
           <style-rule element='mark'>
             <encoding attr='color' field='[federated.0grgaor1pd01yy1f0yr380of1ags].[none:POP2020:qk]' type='custom-interpolated' reverse='true'>
               <color-palette custom='true' name='' type='ordered-sequential'>
-                <color>#F1F1F1</color>
+                <color>#F0F0F0</color>
                 <color>#9ECAE1</color>
                 <color>#08519C</color>
               </color-palette>
             </encoding>
             <encoding attr='color' field='[federated.0grgaor1pd01yy1f0yr380of1ags].[none:POP2020:qk]' type='custom-interpolated'>
               <color-palette custom='true' name='' type='ordered-diverging'>
-                <color>#B5483A</color>
+                <color>#B5483B</color>
                 <color>#F7F7F7</color>
                 <color>#1A3A5C</color>
               </color-palette>
@@ -1159,7 +1159,7 @@
           <style-rule element='mark'>
             <encoding attr='color' field='[federated.0grgaor1pd01yy1f0yr380of1ags].[none:POP2020:qk]' type='custom-interpolated'>
               <color-palette custom='true' name='' type='ordered-sequential'>
-                <color>#F1F1F1</color>
+                <color>#F0F0F0</color>
                 <color>#9ECAE1</color>
                 <color>#08519C</color>
               </color-palette>
@@ -1195,6 +1195,13 @@
               <color-palette custom='true' name='' type='ordered-sequential'>
                 <color>#F1F1F1</color>
                 <color>#08519CFF</color>
+              </color-palette>
+            </encoding>
+            <encoding attr='color' field='[federated.0grgaor1pd01yy1f0yr380of1ags].[none:POP2020:qk]' type='custom-interpolated'>
+              <color-palette custom='true' name='' type='ordered-sequential'>
+                <color>#F1F1F1</color>
+                <color>#9ECAE1</color>
+                <color>#08519C</color>
               </color-palette>
             </encoding>
           </style-rule>

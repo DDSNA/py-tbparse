@@ -39,7 +39,7 @@ WRITTEN = [
     "ramps Zzz ramp",                # a bare field name
     "ramps 品牌 色 ramp",              # a non-Latin caption, double space collapsed
     "My Custom Ramp",                # a name in the workbook is used as given
-    "ramps ramp 12",                 # a field that cannot be read
+    "ramps ramp 13",                 # a field that cannot be read
 ]
 
 
@@ -67,7 +67,7 @@ def test_inline_ramps_found_in_order():
     got = read_palettes(RAMPS, include_inline=True)
     assert [p["name"] for p in got] == NAMED + WRITTEN
     ramp = next(p for p in got if p["name"] == "ramps Pop2020 ramp")
-    assert ramp["type"] == "ordered-sequential" and ramp["colors"] == ["#F1F1F1", "#9ECAE1", "#08519C"]
+    assert ramp["type"] == "ordered-sequential" and ramp["colors"] == ["#F0F0F0", "#9ECAE1", "#08519C"]
     assert ramp["attrs"] == {"custom": "true"}
     assert next(p for p in got if p["name"] == "ramps Pop2020 ramp (2)")["type"] == "ordered-diverging"
 
@@ -79,18 +79,18 @@ def test_generated_names():
     assert "ramps Sheet B ramp" in names             # Calculation_<digits>, no caption: the sheet name
     assert "ramps Zzz ramp" in names                 # no caption: the bare name
     assert "ramps 品牌 色 ramp" in names               # non-Latin kept, whitespace collapsed
-    assert "ramps ramp 1" in names and "ramps ramp 12" in names      # unparsable field: position among all ramps
+    assert "ramps ramp 1" in names and "ramps ramp 13" in names      # unparsable field: position among all ramps
     assert "My Custom Ramp" in names                 # Q11
 
 
 def test_duplicates_and_name_dedup():
     ramps = inline_ramps(RAMPS)
     dup = [r for r in ramps if r["status"] == "duplicate"]
-    assert len(dup) == 1 and dup[0]["sheet"] == "Sheet B"
+    assert len(dup) == 2 and {r["sheet"] for r in dup} == {"Sheet B"}
     names = [r["name"] for r in ramps if r["status"] in ("ok", "warning")]
     assert len(names) == len(set(names)) == len(WRITTEN)
     assert "ramps Pop2020 ramp (2)" in names                      # a different ramp with the same base name
-    assert dup[0]["name"] == "ramps Pop2020 ramp"               # the first sheet's ramp wins
+    assert [r["name"] for r in dup] == ["ramps Pop2020 ramp", "Acme Ramp"]     # the first sheet's ramp wins; a named palette with the same colours wins               # the first sheet's ramp wins
 
 
 def test_invalid_and_warning_ramps(tmp_path):
@@ -101,7 +101,7 @@ def test_invalid_and_warning_ramps(tmp_path):
     assert "alpha" in ramps["ramps Zzz ramp"]["reason"]
     rep = {}
     assert [p["name"] for p in read_palettes(RAMPS, rep, include_inline=True)].count("ramps Pop2010 ramp") == 0
-    assert rep["inline"]["invalid"] == 2 and rep["inline"]["warnings"] == 2 and rep["inline"]["duplicates"] == 1
+    assert rep["inline"]["invalid"] == 2 and rep["inline"]["warnings"] == 2 and rep["inline"]["duplicates"] == 2
 
 
 def test_settings_dropped_and_reported(tmp_path):
@@ -111,7 +111,7 @@ def test_settings_dropped_and_reported(tmp_path):
     rep = {}
     out = tmp_path / "r.tps"
     export_palettes(RAMPS, out, include_inline=True, report=rep, on_clash="fail")
-    assert rep["inline"] == {"found": 12, "exported": 9, "duplicates": 1, "invalid": 2, "warnings": 2, "settings_dropped": 2}
+    assert rep["inline"] == {"found": 13, "exported": 9, "duplicates": 2, "invalid": 2, "warnings": 2, "settings_dropped": 2}
     text = out.read_text(encoding="utf-8")
     assert "reverse" not in text and "num-steps" not in text and "center" not in text
 
@@ -121,7 +121,7 @@ def test_export_roundtrip(tmp_path):
     tps, js = tmp_path / "r.tps", tmp_path / "r.style.json"
     export_palettes(RAMPS, tps, include_inline=True, report=rep)
     export_palettes(RAMPS, js, include_inline=True)
-    assert rep["inline"]["found"] == 12 and rep["inline"]["exported"] == 9
+    assert rep["inline"]["found"] == 13 and rep["inline"]["exported"] == 9
     assert all(x.startswith("warning:") for x in check_style_file(str(tps)))
     assert all(x.startswith("warning:") for x in check_style_file(str(js)))
     want = read_palettes(RAMPS, include_inline=True)

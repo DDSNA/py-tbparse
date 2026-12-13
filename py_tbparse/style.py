@@ -229,6 +229,9 @@ def _inline_records(doc, label: str, stem: str, named: list[dict]) -> list[dict]
     seen again is a `duplicate` and is not exported twice (`_skip`)."""
     taken = {r["name"]: _key(r)[1:] for r in named if r["status"] in ("ok", "warning")}
     seen: dict = {}
+    for r in named:                 # a named palette with the same type and colours already offers this ramp
+        if r["status"] in ("ok", "warning"):
+            seen.setdefault(_key(r)[1:], r["name"])
     out = []
     for n, el in enumerate(doc.xpath("/workbook//encoding/color-palette"), start=1):
         p = _from_element(el)
@@ -253,16 +256,12 @@ def _inline_records(doc, label: str, stem: str, named: list[dict]) -> list[dict]
         ident = _key(rec)[1:]
         if ident in seen:
             out.append({**rec, "name": seen[ident], "status": "duplicate", "_skip": True,
-                        "reason": "the same ramp as an earlier one; kept once"})
+                        "reason": "the same ramp as an earlier one or as a palette of this workbook; kept once"})
             continue
         name, k = base, 2
-        while name in taken and taken[name] != ident:
+        while name in taken:
             name, k = f"{base} ({k})", k + 1
         rec["name"] = name
-        if name in taken:
-            out.append({**rec, "status": "duplicate", "_skip": True,
-                        "reason": "the same colours as a palette of this workbook with this name"})
-            continue
         taken[name] = ident
         seen[ident] = name
         out.append({**rec, "status": "warning" if warnings else "ok", "reason": "; ".join(warnings)})
