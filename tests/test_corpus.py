@@ -371,9 +371,10 @@ def test_template_with_style_on_every_workbook(tmp_path):
     template's workbook as a no-style template except `add` rows (a modal summary fills a zone or sheet that lacks the
     most frequent value); with force and the workbook scope the tree is unchanged; the fixed style adds no schema error
     and no dangling reference compared with the same template made or applied without a style. The schema comparison
-    uses the workbook and dashboards scopes only: the 2026.2 schema wants a `table/style` in every sheet, so adding the
-    sheets scope to a sheet without one unmasks other errors of that sheet that were already there and not reported
-    (the sheets scope is still run for raising and for dangling references)."""
+    covers the workbook, dashboards, sheets and titles scopes. The 2026.2 schema wants a `table/style` in every sheet,
+    and a sheet without one reports only that error, hiding the later ones (for example a sheet with no `panes`). So the
+    baseline for the sheets scope is the same template with an empty `style` put after the `view` of every sheet that
+    lacks one: only errors beyond that are the writer's."""
     from lxml import etree
     from py_tbparse import extract_style, plan_style, validate_workbook
     from schema_check import new_schema_errors
@@ -381,6 +382,16 @@ def test_template_with_style_on_every_workbook(tmp_path):
     fixed = str(Path(__file__).parent / "fixtures" / "style" / "format.style.json")
     S = FORMAT_SCOPES_TESTED
     D = ("workbook", "dashboards")
+    A = ("workbook", "dashboards", "sheets", "titles")
+
+    def with_empty_sheet_styles(path):
+        from schema_check import twb_bytes
+        root = etree.fromstring(twb_bytes(path))
+        for table in root.iter("table"):
+            if table.getparent().tag == "worksheet" and table.find("style") is None:
+                view = table.find("view")
+                table.insert(0 if view is None else list(table).index(view) + 1, etree.Element("style"))
+        return etree.tostring(root)
 
     def findings(path):
         df = validate_workbook(str(path))
@@ -419,8 +430,9 @@ def test_template_with_style_on_every_workbook(tmp_path):
                 continue
             styled = make_template(str(book), output_path=str(work / "styled.twbx"), style=fixed, style_scopes=D)
             make_template(str(book), output_path=str(work / "styled-sheets.twbx"), style=fixed, style_scopes=S)
+            all_scopes = make_template(str(book), output_path=str(work / "styled-all.twbx"), style=fixed, style_scopes=A)
             made += 1
-            errors = new_schema_errors(plain, styled)
+            errors = new_schema_errors(plain, styled) + new_schema_errors(with_empty_sheet_styles(plain), all_scopes)
             if errors or findings(styled) - findings(plain) or findings(work / "styled-sheets.twbx") - findings(plain):
                 failures.append(f"{path.name}: styled template {errors[:2]} {sorted(findings(styled) - findings(plain))[:2]}")
                 continue
@@ -434,12 +446,14 @@ def test_template_with_style_on_every_workbook(tmp_path):
             base = apply_template(template, str(csv_path), datasource=entry["name"], allow_missing=True,
                                   output_path=str(work / "base.twbx"))
             out = apply_template(template, str(csv_path), datasource=entry["name"], allow_missing=True,
-                                 output_path=str(work / "out.twbx"), style=fixed, style_scopes=D)
+                                 output_path=str(work / "out.twbx"), style=fixed, style_scopes=A)
             carried = apply_template(load_template(styled), str(csv_path), datasource=entry["name"], allow_missing=True,
                                      output_path=str(work / "carried.twbx"))
             applied += 1
-            for label, got in (("apply --style", out), ("apply of a styled template", carried)):
-                errors = new_schema_errors(base, got)
+            # a carried style has no sheets scope (the template was styled with D), so its baseline is the plain apply
+            for label, got, baseline in (("apply --style", out, with_empty_sheet_styles(base)),
+                                         ("apply of a styled template", carried, base)):
+                errors = new_schema_errors(baseline, got)
                 if errors or findings(got) - findings(base):
                     failures.append(f"{path.name}: {label} {errors[:2]} {sorted(findings(got) - findings(base))[:2]}")
         except Exception as e:   # noqa: BLE001 - the point is that nothing may raise
