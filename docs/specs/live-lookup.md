@@ -84,7 +84,7 @@ Without `--live` the command (and every other command) does exactly what it does
 ### 4.2 Inputs
 
 - `--server https://...` (https only; `http://` is refused with exit 5 unless `--allow-insecure` is given, default off), `--site` (the site's content URL; empty for the default site on Tableau Server).
-- Token name and secret from `TABLEAU_PAT_NAME` and `TABLEAU_PAT_SECRET`. No `--token` or `--secret` flag exists, because a flag shows up in shell history and process lists (READ: standard practice, also in section 5 of this repo's own sanitize page about unmasked secrets).
+- Token name and secret from `TABLEAU_PAT_NAME` and `TABLEAU_PAT_SECRET`. No `--token` or `--secret` flag exists, because a flag shows up in shell history and process lists (general practice).
 - `--timeout SECONDS` (default 20, per request; maximum 120), `--max-datasources N` (default 25), `--delay SECONDS` between requests (default 0.5).
 
 ### 4.3 Flow
