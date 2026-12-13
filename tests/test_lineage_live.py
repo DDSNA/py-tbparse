@@ -6,6 +6,7 @@ test needs a token: the token below is a made-up string."""
 
 import json
 import socket
+import os
 import subprocess
 import sys
 from pathlib import Path
@@ -444,7 +445,8 @@ print("ok")
 
 def test_importing_the_package_opens_no_socket_and_loads_no_network_module():
     r = subprocess.run([sys.executable, "-I", "-c", CHILD], capture_output=True, text=True, timeout=120,
-                       env={"PYTHONPATH": str(HERE.parent), "PATH": "/usr/bin:/bin"})
+                       env={**{k: v for k, v in os.environ.items() if k.upper() in ("SYSTEMROOT", "PATH", "TEMP", "TMP")},
+                            "PYTHONPATH": str(HERE.parent)})
     assert r.returncode == 0 and r.stdout.strip() == "ok", r.stderr
 
 
