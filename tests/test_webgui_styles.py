@@ -509,3 +509,89 @@ def test_style_from_bytes():
         style_from_bytes(b"<x/>", "x.tps")
     with pytest.raises(Exception):
         style_from_bytes(b"{}", "x.style.json")
+
+
+# ---- slice 1b: the colour ramps inside sheets (docs/specs/wp7-1b-ramps-to-palettes.md section 6) ----
+
+RAMPS = STYLE / "ramps.twb"
+
+
+@pytest.fixture
+def ramps(tmp_path):
+    p = tmp_path / "ramps.twb"
+    shutil.copy(RAMPS, p)
+    return p
+
+
+def test_ramps_are_not_listed_unless_asked(server, ramps):
+    _load(server, ramps)
+    status, d = _get(server, "/style/palettes")
+    assert status == 200 and [r["name"] for r in d["rows"]] == NAMES and d["inline_found"] is None
+    assert all("origin" not in r for r in d["rows"])
+    assert _get(server, "/style/palettes?inline=0")[1]["total"] == 3
+    # the state always carries the count of ramps the workbook has
+    status, st = _get(server, "/style/state")
+    assert status == 200 and st["inline_found"] == 12
+
+
+def test_ramps_are_listed_with_origin_and_sheet(server, ramps):
+    _load(server, ramps)
+    status, d = _get(server, "/style/palettes?inline=1&names=1")
+    assert status == 200 and d["total"] == 3 + 9 + 2 and d["inline_found"] == 11      # 11 distinct ramps (2 invalid), 1 duplicate hidden
+    inline = [r for r in d["rows"] if r.get("origin") == "inline"]
+    assert len(inline) == 11 and all("sheet" in r for r in inline)
+    assert next(r for r in inline if r["name"] == "ramps Pop2020 ramp")["sheet"] == "Sheet 1"
+    assert "ramps Zzz ramp" in d["names"] and "ramps Pop2010 ramp" not in d["names"]
+    assert d["problem_count"] == 0              # `check` lines are about the named palettes only
+
+
+def test_the_list_with_ramps_is_still_paged(server, ramps):
+    _load(server, ramps)
+    d = _get(server, "/style/palettes?inline=1&limit=5&offset=10")[1]
+    assert len(d["rows"]) == 4 and d["limit"] == 5 and d["offset"] == 10
+    assert len(_get(server, "/style/palettes?inline=1&limit=100000")[1]["rows"]) <= webgui.STYLE_PAGE
+
+
+@pytest.mark.parametrize("value", ["yes", "2", "true"])
+def test_inline_flag_values_are_checked(server, ramps, value):
+    _load(server, ramps)
+    assert _get(server, "/style/palettes?inline=" + value)[0] == 400
+
+
+def test_export_with_include_inline(server, ramps):
+    _load(server, ramps)
+    status, raw, _ = _post(server, "/style/export", {"select": ["ramps Zzz ramp", "Acme Ramp"], "include_inline": True})
+    assert status == 200 and [p["name"] for p in json.loads(raw)["palettes"]] == ["Acme Ramp", "ramps Zzz ramp"]
+    status, raw, _ = _post(server, "/style/export", {"select": ["ramps Zzz ramp"], "format": "tps", "include_inline": True})
+    assert status == 200 and b'name="ramps Zzz ramp"' in raw
+    # without the flag a ramp's name is not found
+    assert _post(server, "/style/export", {"select": ["ramps Zzz ramp"]})[0] == 400
+    for bad in ("true", 1, None, "1"):
+        assert _post(server, "/style/export", {"select": ["Acme Ramp"], "include_inline": bad})[0] == 400
+
+
+def test_nothing_is_written_when_ramps_are_exported(server, ramps, tmp_path):
+    _load(server, ramps)
+    before = _sha(ramps)
+    names = sorted(p.name for p in tmp_path.iterdir())
+    assert _post(server, "/style/export", {"select": ["ramps Zzz ramp"], "include_inline": True})[0] == 200
+    assert _sha(ramps) == before and sorted(p.name for p in tmp_path.iterdir()) == names
+
+
+def test_a_workbook_with_no_ramps_says_zero(server, plain):
+    _load(server, plain)
+    assert _get(server, "/style/state")[1]["inline_found"] == 0
+    d = _get(server, "/style/palettes?inline=1")[1]
+    assert d["inline_found"] == 0 and d["rows"] == []
+
+
+def test_a_ramp_in_a_data_source_style_is_counted(server, wb):
+    _load(server, wb)
+    assert _get(server, "/style/state")[1]["inline_found"] == 1      # palettes.twb has one ramp in a datasource style
+    d = _get(server, "/style/palettes?inline=1")[1]
+    assert d["inline_found"] == 1
+
+
+def test_the_state_without_a_workbook(server):
+    status, st = _get(server, "/style/state")
+    assert status == 200 and st["inline_found"] is None

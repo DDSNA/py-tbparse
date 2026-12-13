@@ -427,3 +427,62 @@ def test_formatting_card_contrast_in_every_colour_theme(browser, gui_server, fmt
         assert pg.js_errors == []
     finally:
         pg.ctx.close()
+
+
+# ---- slice 1b: colour ramps inside sheets (checkbox, origin text, export only) ----
+
+@pytest.fixture
+def ramps(tmp_path):
+    d = tmp_path / "ramps"
+    d.mkdir()
+    path = d / "ramps.twb"
+    shutil.copy(STYLE / "ramps.twb", path)
+    return str(path)
+
+
+def test_ramps_checkbox_lists_the_ramps_with_their_sheet_and_exports_them(page, ramps):
+    before = sorted(p.name for p in Path(ramps).parent.iterdir())
+    digest = _sha(ramps)
+    _styles(page, ramps)
+    _rows(page, 3)
+    assert not page.is_checked("#styInline")
+    assert "12 colour ramps" in page.inner_text("#styInlineCount")
+    assert page.locator('label.sty-inline').inner_text().strip() == "Also list the colour ramps inside sheets"
+    page.check("#styInline")
+    _rows(page, 3 + 11)
+    assert page.get_attribute("#styInlineCount", "aria-live") == "polite"
+    row = page.locator('#styTable tbody tr[data-name="ramps Pop2020 ramp"]')
+    assert "ramp on sheet Sheet 1" in row.inner_text()
+    assert page.locator('#styTable tbody tr[data-name="Acme Ramp"] .sty-origin').count() == 0
+    # an unusable ramp is listed, not tickable
+    assert page.is_disabled('#styTable tbody tr[data-name="ramps Pop2010 ramp"] input')
+    page.check('#styTable tbody tr[data-name="ramps Zzz ramp"] input')
+    page.check('#styTable tbody tr[data-name="Acme Ramp"] input')
+    with page.expect_download() as info:
+        page.click("#styExport")
+    style = json.loads(Path(info.value.path()).read_text(encoding="utf-8"))
+    assert [p["name"] for p in style["palettes"]] == ["Acme Ramp", "ramps Zzz ramp"] and style["version"] == 1
+    # unticking the box drops the ticked ramp and keeps the named palette
+    page.uncheck("#styInline")
+    _rows(page, 3)
+    page.wait_for_function("() => document.getElementById('stySelected').textContent === '1 selected'")
+    assert page.evaluate("document.activeElement.id") == "styInline"
+    assert _sha(ramps) == digest and sorted(p.name for p in Path(ramps).parent.iterdir()) == before
+    assert page.js_errors == []
+
+
+def test_a_workbook_without_ramps_says_so(page, wb, tmp_path):
+    plain = tmp_path / "plain.twb"
+    shutil.copy(FIX / "test_for_wenjie.twb", plain)
+    _styles(page, str(plain))
+    page.check("#styInline")
+    page.wait_for_function("() => document.getElementById('styInlineCount').textContent.includes('no colour ramps inside its sheets')")
+    assert page.js_errors == []
+
+
+def test_ramps_view_has_no_writing_action(page, ramps):
+    _styles(page, ramps)
+    page.check("#styInline")
+    _rows(page, 3 + 11)
+    texts = " ".join(page.locator("button").all_inner_texts()).lower()
+    assert "download workbook" not in texts and "add ramps" not in texts
