@@ -44,7 +44,7 @@ release may rename, move or change them, with a note in the release notes.
 `extract_parameters`, `extract_published_refs`, `extract_raw_fields`, `extract_relations`,
 `extract_relationships`, `extract_style`, `extract_twb_from_twbx`, `field_usage`, `field_usage_summary`,
 `format_findings`, `format_table`, `graph_data`, `import_library`, `import_palettes`,
-`infer_implicit_relationships`, `integrity_check`, `library_table`, `list_dashboards`, `load_answers`,
+`infer_implicit_relationships`, `inline_ramps`, `integrity_check`, `library_table`, `list_dashboards`, `load_answers`,
 `load_library`, `load_mapping`, `load_rename_mapping`, `load_scaffold`, `load_style`, `load_template`,
 `make_scaffold`, `make_style`, `make_template`, `normalised_diff`, `normalize_name`, `palette_problems`,
 `palette_records`, `palettes_from_bytes`, `palettes_table`, `plan_import`, `plan_palette_import`,
@@ -207,9 +207,10 @@ Move calculated fields and parameters between workbooks. More: [libraries.md](li
 
 Read, check and copy custom colour palettes (`Preferences.tps`, workbooks, style files). More: [styles.md](styles.md).
 
-- `read_palettes`: the usable palettes of a workbook, `.tps` or style file.
-- `palettes_table`: one row per palette found.
-- `palette_records`: every palette, valid or not, with a status.
+- `read_palettes`: the usable palettes of a workbook, `.tps` or style file (`include_inline=True` adds the colour ramps inside a workbook's sheets, with generated names).
+- `palettes_table`: one row per palette found (`include_inline=True` adds the columns `origin`, `sheet`, `field`).
+- `palette_records`: every palette, valid or not, with a status (`include_inline=True` as above).
+- `inline_ramps`: the colour ramps inside the sheets of a workbook, with their generated name, sheet, field and the encoding settings a palette cannot hold.
 - `palette_problems`: the check lines for palette records.
 - `palettes_from_bytes`: palette records from uploaded file bytes.
 - `make_style`: a style dict holding palettes and, optionally, `fonts`, `workbook_rules`, `dashboard` and `sheet_defaults` (version 2 when any of them is filled, else version 1).
@@ -227,7 +228,7 @@ Read, check and copy custom colour palettes (`Preferences.tps`, workbooks, style
 - `plan_palette_import`: what importing palettes into a target would do.
 - `build_with_palettes`: the bytes of a copy of the target with the palettes added.
 - `import_palettes`: write that copy; returns the path.
-- `export_palettes`: merge the palettes of several sources into one file.
+- `export_palettes`: merge the palettes of several sources into one file (`include_inline=True` adds the sheets' colour ramps; `report["inline"]` counts them).
 - `build_export`: the same, as bytes.
 - `StyleError`: a palette, style file or import cannot be read or done as asked.
 

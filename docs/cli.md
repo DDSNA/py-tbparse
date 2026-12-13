@@ -154,8 +154,10 @@ Exit codes: 0, 4 (unreadable file, dashboard not found), 5 (a clash under `fail`
 
 ```bash
 py-tbparse style show brand.twb Preferences.tps                  # also --format csv|json
+py-tbparse style show brand.twb --include-inline                 # also the colour ramps inside sheets (columns origin, sheet, field)
 py-tbparse style export brand.twb -o acme.style.json             # or acme.tps; also --palette NAME (repeatable), --on-clash, --name, --overwrite
 py-tbparse style import acme.style.json Preferences.tps          # the plan only
+py-tbparse style import brand.twb brand.twb --include-inline     # the plan for adding the workbook's own colour ramps to it as palettes
 py-tbparse style import acme.style.json Preferences.tps --on-clash replace --write
 py-tbparse style check Preferences_palettes.tps
 py-tbparse style extract brand.twb -o brand.style.json           # fonts, workbook rules, dashboard zone styles (and palettes); reads only
@@ -169,6 +171,7 @@ py-tbparse style apply brand.style.json other.twb --on-clash fail    # exit 1 if
 
 - `import` writes nothing without `--write`. It always writes a new file (default `<name>_palettes.<ext>` beside the target) and never replaces the input or an existing `Preferences.tps`; there is no in-place option.
 - `--on-clash` is `fail` (default), `skip`, `rename` or `replace`.
+- `--include-inline` (on `show`, `export` and `import` only; off by default) also reads the colour ramps written inside a workbook's sheets as palettes with generated names (`<workbook stem> <field caption> ramp`). It recolours nothing: the sheets keep their own ramps; `reverse`, steps and centre are not part of a palette and are counted on stderr. `extract`, `check` and `apply` do not take it (exit 2). Exit codes are those of `style export` and `import` in the table. See [styles.md](styles.md#colour-ramps-inside-a-workbook).
 - `extract SRC -o OUT.style.json` reads a `.twb` or `.twbx` and writes a new version 2 style file: the workbook-level fonts and style rules (`all`, `worksheet`, `title`, `tooltip`), the dashboards' zone styles summed up by role (`root`, `container`, `sheet`, `title`, most frequent value) and the `dash-title`, `dash-subtitle`, `dash-text` rules, and the sheets' own name-free formats (`header`, `label`, `title`, `worksheet`, `cell`) with `--scope sheets` (opt-in; pane styles and title text runs are never read). Options: `--dashboard NAME`, `--scope workbook,dashboards,sheets` (default `workbook,dashboards`), `--no-palettes`, `--name`, `--overwrite`. It never overwrites an input or an existing output without `--overwrite`. Formats bound to a field, colour encodings and `_.fcp.*` feature flags are not read and are counted on stderr; roles with more than one value are listed as `mixed`. Nothing is invented for a workbook without such formatting.
 - `apply STYLE TARGET` prints a plan and writes a new `<name>_styled.<ext>` only with `--write`. It keeps any format the target already has unless `--force`; `--on-clash fail` stops instead; `--force` with `--on-clash fail` is refused. `--scope` is `workbook,dashboards` by default, `sheets` is opt-in; `--dashboard` and `--sheet` take exact names (repeatable). The output is schema-valid, not opened in Tableau.
 Exit codes: 0 done (a kept format is not an error); 4 an error; 5 the output exists, or a `fail` row with `--write`; 7 a dashboard or sheet had no target (for example no title zone) but the rest was written; 1 a dry run that shows a `fail` row.

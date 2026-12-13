@@ -185,7 +185,7 @@ tests/test_cli.py tests/test_rename.py`, then the corpus file with `nice -n 10 t
 - Do not touch `pyproject.toml`, the version, `webui/` or the GUI.
 
 Deferred, in this order, with the reason:
-1. **Slice 1b, inline ramps**: `--include-inline` exports `encoding/color-palette name=""` with a generated name
+1. **Slice 1b, inline ramps** (built in slice 1b, see [specs/wp7-1b-ramps-to-palettes.md](specs/wp7-1b-ramps-to-palettes.md)): `--include-inline` exports `encoding/color-palette name=""` with a generated name
    `"<workbook stem> <field caption> ramp"` (dedup with `(n)`). Small, but needs a naming rule and the field caption
    lookup; 10 workbooks have them.
 2. **Slice 2, formatting transfer** (`extract_style` / `apply_style` from the roadmap): workbook `style-rule`s,

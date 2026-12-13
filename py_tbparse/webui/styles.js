@@ -46,6 +46,8 @@
   let fplanOffset = 0;
   let fplanReq = 0;
   let fmtName = '';
+  let showInline = false;            // the checkbox: also list the colour ramps inside sheets
+  let inlineFound = null;            // how many such ramps the workbook has (/style/state), or null when unknown
 
   function fresh() { return { text: '', offset: 0 }; }
   function init(helpers) { D = helpers; }
@@ -54,6 +56,7 @@
     exportName = ''; busy = false; clearTimeout(timer); req++; planReq++;
     fmt = null; fmtQ = { text: '', offset: 0 }; fmtScopes = { workbook: true, dashboards: true, sheets: false, titles: false };
     fmtForce = false; fmtClash = 'skip'; fplan = null; fplanOffset = 0; fmtName = ''; fmtReq++; fplanReq++;
+    showInline = false; inlineFound = null;
   }
   function num(n) { return Number(n).toLocaleString('en-US'); }
 
@@ -63,6 +66,7 @@
     p.set('offset', String(q.offset));
     p.set('limit', String(PAGE));
     if (names) p.set('names', '1');
+    if (showInline) p.set('inline', '1');
     return '/style/palettes?' + p.toString();
   }
 
@@ -132,6 +136,28 @@
     return box;
   }
 
+  function inlineCount() {
+    if (!showInline) return inlineFound ? 'This workbook has ' + D.plural(inlineFound, 'colour ramp') + ' inside its sheets. Tick the box to list them as palettes.' : '';
+    const n = page ? page.inline_found : null;
+    if (n === 0) return 'This workbook has no colour ramps inside its sheets.';
+    return n ? D.plural(n, 'colour ramp') + ' inside sheets listed below, with a generated palette name. They are exported as named palettes; the sheets keep their own ramps.' : '';
+  }
+
+  // Ticking the box lists the ramps too; unticking it drops any ticked ramp (it is no longer in the list, and the
+  // server would not find its name), and keeps the named palettes that were ticked.
+  async function toggleInline(on) {
+    showInline = on; q.offset = 0;
+    if (!on && picked.size) {
+      try {
+        const keep = new Set((await D.fetchJSON(listUrl(true))).names);
+        picked = new Set(Array.from(picked).filter((n) => keep.has(n)));
+      } catch (e) { picked = new Set(); }
+    }
+    await load();
+    const box = document.getElementById('styInline');
+    if (box) box.focus();
+  }
+
   function selectionBar() {
     const bar = D.el('div', 'lib-selbar');
     bar.setAttribute('role', 'group');
@@ -191,6 +217,7 @@
       });
       c0.appendChild(cb); tr.appendChild(c0);
       const nm = D.el('td', 'lib-name'); nm.appendChild(D.el('div', '', r.name || '(no name)'));
+      if (r.origin === 'inline') nm.appendChild(D.el('div', 'lib-sub sty-origin', r.sheet ? 'ramp on sheet ' + r.sheet : 'ramp in a data source style'));
       const st = statusText(r);
       if (st) nm.appendChild(D.el('div', r.status === 'invalid' ? 'lib-sub sty-bad' : 'lib-sub', st));
       tr.appendChild(nm);
@@ -229,7 +256,7 @@
     busy = true; button.disabled = true;
     D.setStatus('Making the file ...', false, 'busy');
     try {
-      const name = await save('/style/export', { select: Array.from(picked), format: fmt, name: exportName.trim() || undefined },
+      const name = await save('/style/export', { select: Array.from(picked), format: fmt, name: exportName.trim() || undefined, include_inline: showInline },
         fmt === 'tps' ? 'Preferences_palettes.tps' : 'palettes.style.json');
       D.setStatus('Saved ' + name + ' with ' + D.plural(picked.size, 'palette') + '.' + (fmt === 'tps'
         ? ' It is a new file: it never replaces your Preferences.tps. Keep a backup of yours, copy this one into My Tableau Repository yourself and restart Tableau Desktop.' : ''), false, 'ok');
@@ -251,6 +278,7 @@
     tps.disabled = !picked.size || busy;
     tps.addEventListener('click', () => doExport('tps', tps));
     box.append(nameWrap, go, tps);
+    if (showInline) box.appendChild(D.el('p', 'note', 'Colour ramps are exported as named palettes. The sheets keep their own ramps and nothing is recoloured; settings of a sheet’s colour legend (reverse, steps, centre) are not part of a palette. Not opened in Tableau.'));
     box.appendChild(D.el('p', 'note', 'Both are saved by the browser and nothing is written on the machine that runs py-tbparse. The .tps is a new file called Preferences_palettes.tps for your Tableau Repository: this page never replaces your own Preferences.tps.'));
     return box;
   }
@@ -258,7 +286,7 @@
   function sectionOne() {
     const sec = D.el('section', 'lib-card'); sec.setAttribute('aria-labelledby', 'styH1');
     const h = D.el('h2', '', 'Palettes in this workbook'); h.id = 'styH1';
-    sec.append(h, D.el('p', 'note', 'Custom colour palettes stored in the workbook’s preferences. Tick the ones to export.'));
+    sec.append(h, D.el('p', 'note', 'Custom colour palettes stored in the workbook’s preferences. Tick the ones to export. Colour ramps written inside sheets can be listed too (below).'));
     const bar = D.el('div', 'lib-filters');
     bar.setAttribute('role', 'group'); bar.setAttribute('aria-label', 'Filter the list');
     const text = D.el('input', 'field'); text.id = 'styText'; text.type = 'search'; text.value = q.text;
@@ -268,7 +296,13 @@
       timer = setTimeout(() => { q.text = text.value.trim(); q.offset = 0; load(); }, 250);
     });
     bar.appendChild(text);
-    sec.append(bar, checkBlock(), selectionBar(), palettesTable(), entriesPager(), exportBlock());
+    const inlineWrap = D.el('label', 'sty-inline');
+    const inlineBox = D.el('input'); inlineBox.type = 'checkbox'; inlineBox.id = 'styInline'; inlineBox.checked = showInline;
+    inlineWrap.append(inlineBox, D.el('span', '', ' Also list the colour ramps inside sheets'));
+    inlineBox.addEventListener('change', () => toggleInline(inlineBox.checked));
+    bar.appendChild(inlineWrap);
+    const count = D.el('p', 'note', inlineCount()); count.id = 'styInlineCount'; count.setAttribute('aria-live', 'polite');
+    sec.append(bar, count, checkBlock(), selectionBar(), palettesTable(), entriesPager(), exportBlock());
     return sec;
   }
 
@@ -703,6 +737,7 @@
       const data = await D.fetchJSON(listUrl(false));
       if (mine !== req) return;
       page = data;
+      if (showInline && data.inline_found !== null && data.inline_found !== undefined) inlineFound = data.inline_found;
       D.$('meta').textContent = data.matching === data.total ? D.plural(data.total, 'palette') : num(data.matching) + ' of ' + num(data.total) + ' palettes';
       draw();
       D.$('announce').textContent = 'Styles: ' + D.plural(data.matching, 'palette') + ' listed';
@@ -761,7 +796,9 @@
   async function render() {
     D.$('exportLink').hidden = true;
     if (!file) {
-      try { const st = await D.fetchJSON('/style/state'); file = st.file; } catch (e) { /* the list reports its own errors */ }
+      try { const st = await D.fetchJSON('/style/state'); file = st.file; inlineFound = st.inline_found; } catch (e) { /* the list reports its own errors */ }
+    } else if (inlineFound === null) {
+      try { inlineFound = (await D.fetchJSON('/style/state')).inline_found; } catch (e) { /* optional */ }
     }
     await Promise.all([load(), loadFormats()]);
     if (file && !plan) loadPlan();

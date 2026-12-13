@@ -1223,6 +1223,9 @@ def build_style_arg_parser() -> argparse.ArgumentParser:
     sh.add_argument("source", nargs="+", metavar="SRC", help=".twb, .twbx, .tps or .style.json")
     sh.add_argument("--what", choices=("palettes", "formats", "all"), default="palettes",
                     help="palettes (default), formats (fonts, workbook rules, dashboard roles; no .tps) or all")
+    sh.add_argument("--include-inline", action="store_true",
+                    help="also list/use the colour ramps written inside sheets, as palettes with generated names (adds columns origin, sheet and field); "
+                         "the sheets keep their own ramps and nothing is recoloured")
     sh.add_argument("--scope", default="workbook,dashboards", metavar="LIST",
                     help="with --what formats on a workbook: workbook,dashboards,sheets,titles (default workbook,dashboards)")
 
@@ -1248,6 +1251,9 @@ def build_style_arg_parser() -> argparse.ArgumentParser:
     ex.add_argument("source", nargs="+", metavar="SRC")
     ex.add_argument("--output", "-o", required=True, help="OUT.tps or OUT.style.json (a new file)")
     ex.add_argument("--palette", action="append", default=[], metavar="NAME", help="only this palette (repeatable)")
+    ex.add_argument("--include-inline", action="store_true",
+                    help="also list/use the colour ramps written inside sheets, as palettes with generated names (workbook sources only; --palette can name them); "
+                         "the sheets keep their own ramps and nothing is recoloured")
     ex.add_argument("--on-clash", **clash)
     ex.add_argument("--name", help="name stored in a style file")
     ex.add_argument("--overwrite", action="store_true", help="replace the output if it exists (never an input or a Preferences.tps)")
@@ -1262,6 +1268,9 @@ def build_style_arg_parser() -> argparse.ArgumentParser:
     im.add_argument("library", metavar="LIB", help=".twb, .twbx, .tps or .style.json to take palettes from")
     im.add_argument("target", metavar="TARGET", help=".tps, .twb or .twbx to add them to (it is not modified)")
     im.add_argument("--palette", action="append", default=[], metavar="NAME", help="only this palette (repeatable)")
+    im.add_argument("--include-inline", action="store_true",
+                    help="also list/use the colour ramps written inside sheets, as palettes with generated names (LIB may be the target itself); "
+                         "the sheets keep their own ramps and nothing is recoloured")
     im.add_argument("--on-clash", **clash)
     im.add_argument("--output", "-o", help="new file (default: <name>_palettes.<ext> beside TARGET)")
     im.add_argument("--overwrite", action="store_true", help="replace an earlier output (never the input or a Preferences.tps)")
@@ -1299,6 +1308,12 @@ def build_style_arg_parser() -> argparse.ArgumentParser:
     return ap
 
 
+def _print_ramp_note(inline: dict) -> None:
+    print(f"{inline['exported']} colour ramp(s) written as named palettes; their sheets still use their own ramps; "
+          f"ramp settings (reverse, steps, centre) are not part of a palette ({inline['settings_dropped']} ramps had some)",
+          file=sys.stderr)
+
+
 def _run_style(argv: list[str]) -> int:
     ap = build_style_arg_parser()
     args = ap.parse_args(argv)
@@ -1306,7 +1321,7 @@ def _run_style(argv: list[str]) -> int:
         if args.action == "show":
             scopes = tuple(x.strip() for x in args.scope.split(",") if x.strip())
             if args.what in ("palettes", "all"):
-                print(_df_text(_style.palettes_table(args.source), args.format))
+                print(_df_text(_style.palettes_table(args.source, include_inline=args.include_inline), args.format))
             if args.what in ("formats", "all"):
                 srcs = [x for x in args.source if not x.lower().endswith(".tps")]
                 print(_df_text(_style.format_table(srcs, scopes=scopes), args.format))
@@ -1404,10 +1419,16 @@ def _run_style(argv: list[str]) -> int:
         report: dict = {}
         if args.action == "export":
             out = _style.export_palettes(args.source, args.output, select=args.palette or None,
-                                         on_clash=args.on_clash, name=args.name, overwrite=args.overwrite, report=report)
+                                         on_clash=args.on_clash, name=args.name, overwrite=args.overwrite, report=report,
+                                         include_inline=args.include_inline)
             print(f"wrote {out}", file=sys.stderr)
+            if args.include_inline and report["inline"]["exported"]:
+                _print_ramp_note(report["inline"])
         else:
-            plan = _style.plan_palette_import(args.target, args.library, on_clash=args.on_clash,
+            lib = args.library
+            if args.include_inline:
+                lib = [r for r in _style.palette_records(lib, include_inline=True) if not r.get("_skip")]
+            plan = _style.plan_palette_import(args.target, lib, on_clash=args.on_clash,
                                               select=args.palette or None)
             if not args.write:
                 print(_df_text(plan, args.format))
@@ -1418,7 +1439,7 @@ def _run_style(argv: list[str]) -> int:
                     return int(ExitCode.FINDING)
                 print("plan only, nothing written; add --write to write a new file", file=sys.stderr)
                 return int(ExitCode.OK)
-            out = _style.import_palettes(args.target, args.library, output_path=args.output, on_clash=args.on_clash,
+            out = _style.import_palettes(args.target, lib, output_path=args.output, on_clash=args.on_clash,
                                          select=args.palette or None, overwrite=args.overwrite, report=report)
             print(f"wrote {out}", file=sys.stderr)
             print("palettes are now in the colour picker; existing marks keep their colours", file=sys.stderr)

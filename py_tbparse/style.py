@@ -66,8 +66,10 @@ FORMAT_COLUMNS = ["source", "section", "where", "attr", "scope", "value", "note"
 PALETTE_TYPES = ("regular", "ordered-sequential", "ordered-diverging")
 CLASH_POLICIES = ("fail", "skip", "rename", "replace")
 PALETTE_COLUMNS = ["source", "name", "type", "n_colors", "colors", "status", "reason"]
+PALETTE_COLUMNS_INLINE = PALETTE_COLUMNS + ["origin", "sheet", "field"]     # `palettes_table(..., include_inline=True)`
 PLAN_COLUMNS = ["name", "type", "n_colors", "action", "target_name", "reason"]
 
+_CONTROL = re.compile(r"[\x00-\x1f\x7f]")
 _COLOR = re.compile(r"#[0-9A-Fa-f]{6}(?:[0-9A-Fa-f]{2})?")
 _ATTR_NAME = re.compile(r"[A-Za-z_][A-Za-z0-9_.-]*")
 _TOP_KEYS = {"format", "version", "name", "description", "created", "py_tbparse_version", "sources", "palettes"}
@@ -141,24 +143,129 @@ def _parse_tps(path):
     return tree
 
 
-def _collect(source) -> list[dict]:
-    """Every palette of one source, valid or not: dicts with name/type/colors/attrs, source, status, reason."""
+def _collect(source, include_inline: bool = False) -> list[dict]:
+    """Every palette of one source, valid or not: dicts with name/type/colors/attrs, source, status, reason.
+    With `include_inline` (workbooks only) the colour ramps inside sheets follow the named palettes, and every
+    record also carries `origin`, `sheet` and `field`."""
     label = _label(source)
+    doc = None
     if isinstance(source, TwbParser):
-        raw = [_from_element(e) for e in source.xml_doc.xpath("/workbook/preferences/color-palette")]
+        doc = source.xml_doc
+        raw = [_from_element(e) for e in doc.xpath("/workbook/preferences/color-palette")]
     else:
         suffix = Path(source).suffix.lower()
         if str(source).lower().endswith(".style.json"):
             raw = load_style(source)["palettes"]
         elif suffix in (".twb", ".twbx"):
-            raw = [_from_element(e) for e in TwbParser(str(source)).xml_doc.xpath("/workbook/preferences/color-palette")]
+            source = TwbParser(str(source))
+            doc = source.xml_doc
+            raw = [_from_element(e) for e in doc.xpath("/workbook/preferences/color-palette")]
         elif suffix == ".tps":
             if not Path(source).exists():
                 raise FileNotFoundError(f"File not found: {source}")
             raw = [_from_element(e) for e in _parse_tps(source).xpath("/workbook/preferences/color-palette")]
         else:
             raise StyleError(f"{label}: expected a .twb, .twbx, .tps or .style.json file")
-    return _classify(raw, label)
+    records = _classify(raw, label)
+    if not include_inline:
+        return records
+    origin = "workbook" if doc is not None else "file"
+    records = [{**r, "origin": origin, "sheet": "", "field": ""} for r in records]
+    if doc is not None:
+        stem = Path(source.twbx_path or source.path).stem
+        records += _inline_records(doc, label, stem, records)
+    return records
+
+
+# ------------------------------------------------------------ inline ramps --
+
+# Settings of an <encoding> that are not part of a palette (spec section 3.3, Q5): dropped on export and counted.
+_RAMP_SETTINGS = ("reverse", "num-steps", "center", "min", "max", "symmetric")
+_DERIVED = re.compile(r"[a-z]{2,6}:(.+):[a-z]{1,3}\d*")
+_CALC_NAME = re.compile(r"Calculation_\d+")
+_BRACKETED = re.compile(r"\[([^\]]*)\]")
+
+
+def _tidy_name(text: str) -> str:
+    """Control characters removed, whitespace collapsed; nothing else changes."""
+    return " ".join(_CONTROL.sub("", text).split())
+
+
+def _ramp_settings(enc) -> list[str]:
+    out = []
+    for k in _RAMP_SETTINGS:
+        v = enc.get(k)
+        if v is None or v == "":
+            continue
+        if k in ("reverse", "symmetric") and v.lower() != "true":
+            continue
+        out.append(k)
+    return out
+
+
+def _field_parts(field: Optional[str]) -> Optional[tuple[str, str]]:
+    """(datasource name, bare field name) of `[datasource].[field]`, a derivation prefix and suffix stripped
+    (`none:Calculation_1:nk` gives `Calculation_1`); None when the text does not have that form."""
+    parts = _BRACKETED.findall(field or "")
+    if len(parts) < 2 or not parts[0] or not parts[-1]:
+        return None
+    bare = parts[-1]
+    m = _DERIVED.fullmatch(bare)
+    return parts[0], (m.group(1) if m else bare)
+
+
+def _caption(doc, ds: str, bare: str) -> Optional[str]:
+    for d in doc.xpath("/workbook/datasources/datasource[@name=$n]", n=ds):
+        for pattern in ("./column[@name=$c]", ".//column[@name=$c]"):
+            for col in d.xpath(pattern, c=f"[{bare}]"):
+                if (col.get("caption") or "").strip():
+                    return col.get("caption")
+    return None
+
+
+def _inline_records(doc, label: str, stem: str, named: list[dict]) -> list[dict]:
+    """The colour ramps inside sheets (`<color-palette>` directly under an `<encoding>`) as palette records, in
+    document order, with a generated name (docs/specs/wp7-1b-ramps-to-palettes.md section 3.3). The same ramp
+    seen again is a `duplicate` and is not exported twice (`_skip`)."""
+    taken = {r["name"]: _key(r)[1:] for r in named if r["status"] in ("ok", "warning")}
+    seen: dict = {}
+    for r in named:                 # a named palette with the same type and colours already offers this ramp
+        if r["status"] in ("ok", "warning"):
+            seen.setdefault(_key(r)[1:], r["name"])
+    out = []
+    for n, el in enumerate(doc.xpath("/workbook//encoding/color-palette"), start=1):
+        p = _from_element(el)
+        ws = el.xpath("ancestor::worksheet[1]/@name")
+        enc = el.getparent()
+        sheet, field = (ws[0] if ws else ""), enc.get("field") or ""
+        parts = _field_parts(field)
+        if (p["name"] or "").strip():
+            base = _tidy_name(p["name"])
+        elif parts is None:
+            base = _tidy_name(f"{stem} ramp {n}")
+        else:
+            cap = _caption(doc, *parts)
+            what = cap if cap else (sheet if _CALC_NAME.fullmatch(parts[1]) and sheet else parts[1])
+            base = _tidy_name(f"{stem} {what} ramp")
+        rec = {**p, "name": base, "source": label, "origin": "inline", "sheet": sheet, "field": field,
+               "settings": _ramp_settings(enc)}
+        reason, warnings = _problem(rec)
+        if reason is not None:
+            out.append({**rec, "status": "invalid", "reason": reason})
+            continue
+        ident = _key(rec)[1:]
+        if ident in seen:
+            out.append({**rec, "name": seen[ident], "status": "duplicate", "_skip": True,
+                        "reason": "the same ramp as an earlier one or as a palette of this workbook; kept once"})
+            continue
+        name, k = base, 2
+        while name in taken:
+            name, k = f"{base} ({k})", k + 1
+        rec["name"] = name
+        taken[name] = ident
+        seen[ident] = name
+        out.append({**rec, "status": "warning" if warnings else "ok", "reason": "; ".join(warnings)})
+    return out
 
 
 def _classify(raw: list[dict], label: str) -> list[dict]:
@@ -183,10 +290,20 @@ def _classify(raw: list[dict], label: str) -> list[dict]:
     return out
 
 
-def palette_records(source: Union[PathLike, TwbParser]) -> list[dict]:
+def palette_records(source: Union[PathLike, TwbParser], include_inline: bool = False) -> list[dict]:
     """Every palette of a source (path or `TwbParser`), valid or not, as records with `status` (ok, warning,
-    duplicate, invalid) and `reason`; `palette_problems` turns them into `check` lines."""
-    return _collect(source)
+    duplicate, invalid) and `reason`; `palette_problems` turns them into `check` lines. With `include_inline`
+    (workbooks only) the colour ramps inside sheets follow, with a generated name, `origin` (`inline`), `sheet`
+    and `field`."""
+    return _collect(source, include_inline)
+
+
+def inline_ramps(source: Union[PathLike, TwbParser]) -> list[dict]:
+    """The colour ramps written inside the sheets of a workbook, in document order, as records: `name` (the
+    generated palette name), `type`, `colors`, `attrs`, `status` (ok, warning, duplicate, invalid), `reason`,
+    `sheet`, `field` and `settings` (the encoding settings that are not part of a palette: reverse, num-steps,
+    center, min, max, symmetric). A `.tps` or `.style.json` holds none and gives an empty list."""
+    return [{k: v for k, v in r.items() if not k.startswith("_")} for r in _collect(source, True) if r["origin"] == "inline"]
 
 
 def palettes_from_bytes(data: bytes, filename: str) -> list[dict]:
@@ -230,30 +347,50 @@ def style_from_bytes(data: bytes, filename: str) -> dict:
     return _check_style(style)
 
 
-def read_palettes(source: Union[str, os.PathLike, TwbParser], report: Optional[dict] = None) -> list[dict]:
+def read_palettes(source: Union[str, os.PathLike, TwbParser], report: Optional[dict] = None, include_inline: bool = False) -> list[dict]:
     """The usable palettes of a workbook, `Preferences.tps` or `*.style.json`, in file order, as dicts with
     `name`, `type`, `colors` (exact text) and `attrs` (every other attribute, verbatim). A palette that cannot be
     used (no name, unknown type, no colours, a colour that is not hex) is left out and named in `report`:
-    `found`, `invalid` and `warnings` (lists of names)."""
-    records = _collect(source)
+    `found`, `invalid` and `warnings` (lists of names). With `include_inline=True` the colour ramps inside a
+    workbook's sheets follow the named palettes (generated names; a `.tps` or `.style.json` has none); `report`
+    then also has `inline` (see `export_palettes`). The default leaves today's result unchanged."""
+    records = _collect(source, include_inline)
     if report is not None:
         report.update(
             found=len(records),
             invalid=[r["name"] or "(no name)" for r in records if r["status"] == "invalid"],
             warnings=[r["name"] for r in records if r["status"] in ("warning", "duplicate")],
         )
+        if include_inline:
+            report["inline"] = _inline_counts(records)
     return [_clean(r) for r in records if r["status"] in ("ok", "warning")]
 
 
-def _row(source: str, p: dict, status: str, reason: str) -> dict:
+def _inline_counts(records: list[dict], exported: Optional[list[dict]] = None) -> dict:
+    """The `report["inline"]` counts for the ramp records among `records`; `exported` are the ones written."""
+    ramps = [r for r in records if r.get("origin") == "inline"]
+    done = [r for r in ramps if r["status"] in ("ok", "warning")] if exported is None else exported
+    return {"found": len(ramps), "exported": len(done),
+            "duplicates": sum(r["status"] == "duplicate" for r in ramps),
+            "invalid": sum(r["status"] == "invalid" for r in ramps),
+            "warnings": sum(r["status"] == "warning" for r in ramps),
+            "settings_dropped": sum(bool(r.get("settings")) for r in done)}
+
+
+def _row(source: str, p: dict, status: str, reason: str, inline: bool = False) -> dict:
     colors = p.get("colors") if isinstance(p.get("colors"), list) else []
-    return {"source": source, "name": p.get("name") or "", "type": p.get("type") or "", "n_colors": len(colors),
-            "colors": " ".join(str(c) for c in colors), "status": status, "reason": reason}
+    row = {"source": source, "name": p.get("name") or "", "type": p.get("type") or "", "n_colors": len(colors),
+           "colors": " ".join(str(c) for c in colors), "status": status, "reason": reason}
+    if inline:
+        row.update(origin=p.get("origin", ""), sheet=p.get("sheet", ""), field=p.get("field", ""))
+    return row
 
 
-def palettes_table(source_or_palettes) -> pd.DataFrame:
+def palettes_table(source_or_palettes, include_inline: bool = False) -> pd.DataFrame:
     """One row per palette found, `PALETTE_COLUMNS`. Takes a source (path or `TwbParser`), a list of sources,
-    or a list of palette dicts (`status` is then `ok`/`warning`/`invalid`)."""
+    or a list of palette dicts (`status` is then `ok`/`warning`/`invalid`). With `include_inline=True` the colour
+    ramps inside a workbook's sheets are listed too (`status` may be `duplicate`) and the table has three more
+    columns, `PALETTE_COLUMNS_INLINE`: `origin` (`workbook`, `file` or `inline`), `sheet` and `field`."""
     items = source_or_palettes
     if isinstance(items, (str, os.PathLike, TwbParser)):
         items = [items]
@@ -262,10 +399,11 @@ def palettes_table(source_or_palettes) -> pd.DataFrame:
         if isinstance(item, dict):
             reason, warnings = _problem(item)
             rows.append(_row("", item, "invalid" if reason else ("warning" if warnings else "ok"),
-                             reason or "; ".join(warnings)))
+                             reason or "; ".join(warnings), include_inline))
         else:
-            rows += [_row(r["source"], r, r["status"], r["reason"]) for r in _collect(item) if not r.get("_skip")]
-    return pd.DataFrame(rows, columns=PALETTE_COLUMNS)
+            rows += [_row(r["source"], r, r["status"], r["reason"], include_inline) for r in _collect(item, include_inline)
+                     if not r.get("_skip") or r.get("origin") == "inline"]
+    return pd.DataFrame(rows, columns=PALETTE_COLUMNS_INLINE if include_inline else PALETTE_COLUMNS)
 
 
 # ------------------------------------------------------------ style files --
@@ -473,7 +611,7 @@ def _place(prefs, new, after) -> None:
 
 # --------------------------------------------------------------- planning --
 
-def _incoming(palettes) -> list[dict]:
+def _incoming(palettes, include_inline: bool = False, skipped: Optional[list] = None) -> list[dict]:
     """Normalise what `palettes` can be -- dicts, a style dict, a path, a parser, or a list of those -- to
     records (name/type/colors/attrs plus `status` and `reason`)."""
     if isinstance(palettes, dict) and "palettes" in palettes:
@@ -490,7 +628,11 @@ def _incoming(palettes) -> list[dict]:
                         "source": "", "status": "invalid" if reason else ("warning" if warnings else "ok"),
                         "reason": reason or "; ".join(warnings)})
         else:
-            out += [r for r in _collect(item) if not r.get("_skip")]
+            for r in _collect(item, include_inline):
+                if not r.get("_skip"):
+                    out.append(r)
+                elif skipped is not None and r.get("origin") == "inline":
+                    skipped.append(r)           # a duplicate ramp: not planned, but counted in the report
     return out
 
 
@@ -658,21 +800,27 @@ def import_palettes(target: Union[PathLike, TwbParser], palettes: _Palettes, out
 
 
 def build_export(sources: list, fmt: str, select=None, on_clash: str = "fail", name: Optional[str] = None,
-                 report: Optional[dict] = None) -> bytes:
+                 report: Optional[dict] = None, include_inline: bool = False) -> bytes:
     """The bytes of a `Preferences.tps` (`fmt="tps"`) or a style file (`fmt="json"`) holding the palettes of
     `sources` (paths, parsers, dicts or records; merged in order, `on_clash` also applies between sources).
-    Nothing is written."""
+    With `include_inline=True` the colour ramps inside the sheets of a workbook source follow that source's
+    named palettes (`.tps` and `.style.json` sources are read as before); `report["inline"]` then counts them
+    (`found`, `exported`, `duplicates`, `invalid`, `warnings`, `settings_dropped`). Nothing is written."""
     if fmt not in ("tps", "json"):
         raise StyleError("fmt must be 'tps' or 'json'")
     if isinstance(sources, (str, os.PathLike, TwbParser)):
         sources = [sources]
-    incoming = []
+    incoming, dups = [], []
     for s in sources:
-        incoming += _incoming(s)
+        incoming += _incoming(s, include_inline, dups)
     rows, entries = _plan([], incoming, on_clash, select)
     if any(r["action"] == "fail" for r in rows):
         raise _clash_error(rows)
     _fill_report(report, rows, entries)
+    if report is not None and include_inline:
+        chosen = [r for r in incoming if select is None or r["name"] in list(select)]
+        written = [r for r, row in zip(chosen, rows) if r.get("origin") == "inline" and row["action"] in ("add", "rename", "replace")]
+        report["inline"] = _inline_counts(chosen + [d for d in dups if select is None or d["name"] in list(select)], written)
     final = [e["palette"] for e in entries]
     if not final:
         raise StyleError("no usable palettes found in " + ", ".join(_label(s) for s in sources if not isinstance(s, (dict, list))))
@@ -685,10 +833,11 @@ def build_export(sources: list, fmt: str, select=None, on_clash: str = "fail", n
 
 
 def export_palettes(sources: list, output_path: PathLike, select=None, on_clash: str = "fail", name: Optional[str] = None,
-                    overwrite: bool = False, report: Optional[dict] = None) -> str:
+                    overwrite: bool = False, report: Optional[dict] = None, include_inline: bool = False) -> str:
     """Merge the palettes of `sources` (in argument order; `on_clash` also applies between sources) and write a
     `Preferences.tps` (output ending `.tps`) or a style file (`.style.json`). Never replaces an input or an
-    existing `Preferences.tps`."""
+    existing `Preferences.tps`. `include_inline` adds the colour ramps inside a workbook's sheets as named
+    palettes (see `build_export`); the sheets themselves keep their own ramps."""
     if isinstance(sources, (str, os.PathLike, TwbParser)):
         sources = [sources]
     out = Path(output_path)
@@ -698,7 +847,7 @@ def export_palettes(sources: list, output_path: PathLike, select=None, on_clash:
     for s in sources:
         if not isinstance(s, (dict, list)) and out.exists() and not isinstance(s, TwbParser) and _is_same_file(out, Path(s)):
             raise OutputRefusedError(f"refusing to overwrite the input: {out}")
-    data = build_export(sources, kind, select=select, on_clash=on_clash, name=name, report=report)
+    data = build_export(sources, kind, select=select, on_clash=on_clash, name=name, report=report, include_inline=include_inline)
     _open_new(out, data, overwrite)
     return str(out)
 
@@ -824,7 +973,6 @@ STYLE_ATTRIBUTES = frozenset((
 TABLEAU_FONT_PREFIX = "Tableau "                # faces of the "Tableau *" family ship with Tableau (docs/style-model.md s.4)
 
 _FCP = "_.fcp."
-_CONTROL = re.compile(r"[\x00-\x1f\x7f]")
 _FORMAT_KEYS = {"attr", "value", "scope"}
 _RULE_KEYS = {"element", "formats"}
 _DASHBOARD_KEYS = {"background", "roles", "rules"}
