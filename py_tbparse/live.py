@@ -23,6 +23,7 @@ import http.client
 import json
 import os
 import re
+import socket
 import time
 import urllib.error
 import urllib.parse
@@ -253,7 +254,9 @@ class MetadataClient:
             try:
                 status, body = self._once(method, path, payload, with_token)
             except (OSError, http.client.HTTPException) as e:
-                failure = "timed out" if isinstance(e, TimeoutError) else "the connection failed"
+                reason = getattr(e, "reason", e)
+                timed_out = isinstance(e, socket.timeout) or isinstance(reason, (TimeoutError, socket.timeout))
+                failure = "timed out" if timed_out else "the connection failed"
                 status, body = 0, b""
             if status == 429:
                 raise LiveStop("stopped: the server answered 429 (too many requests); not retried", rate_limited=True)

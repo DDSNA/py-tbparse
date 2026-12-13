@@ -376,7 +376,7 @@ def test_the_secret_appears_nowhere_even_when_the_server_echoes_it(capsys, tmp_p
     for i, fake in enumerate(cases):
         with fake as f:
             code, out, err = run(capsys, f, "-o", str(out_file) + str(i))
-        blob = out + err + caplog.text + (Path(str(out_file) + str(i)).read_text() if Path(str(out_file) + str(i)).exists() else "")
+        blob = out + err + caplog.text + (Path(str(out_file) + str(i)).read_text(encoding="utf-8") if Path(str(out_file) + str(i)).exists() else "")
         for secret in (SECRET, NAME, "session-token-fixture-1"):
             assert secret not in blob, (i, code, secret)
 
@@ -482,8 +482,8 @@ def test_no_existing_command_makes_a_network_call(capsys, monkeypatch, tmp_path)
 def test_the_live_module_is_only_imported_by_the_lineage_command():
     import re
     src = (HERE.parent / "py_tbparse").glob("*.py")
-    importers = [p.name for p in src if p.name != "live.py" and re.search(r"^\s*(from \.live|from \. import live|import py_tbparse\.live)", p.read_text(), re.M)]
+    importers = [p.name for p in src if p.name != "live.py" and re.search(r"^\s*(from \.live|from \. import live|import py_tbparse\.live)", p.read_text(encoding="utf-8"), re.M)]
     assert importers == ["cli.py"]
-    text = (HERE.parent / "py_tbparse" / "cli.py").read_text()
+    text = (HERE.parent / "py_tbparse" / "cli.py").read_text(encoding="utf-8")
     top = text.split("def build_arg_parser", 1)[0]
     assert "live" not in top.replace("lineage", ""), "cli.py must import the live module inside the command only"
