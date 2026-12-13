@@ -37,7 +37,7 @@ SOURCES = {
     "47-boilerplate-keep.twb": FORMAT_BOILERPLATE, "47-boilerplate-force.twb": FORMAT_BOILERPLATE,
     "48-sheets-keep.twb": FORMAT_SHEET_HEADER, "48-sheets-force.twb": FORMAT_SHEET_HEADER,
     "49-title-runs.twb": FORMAT_TITLES_TARGET,
-    "53-ramps-into-itself.twb": RAMPS, "55-ramps-reverse.twb": RAMPS_REVERSE, "56-ramps-steps.twb": RAMPS_STEPS,
+    "63-ramps-into-itself.twb": RAMPS, "65-ramps-reverse.twb": RAMPS_REVERSE, "66-ramps-steps.twb": RAMPS_STEPS,
 }
 
 
@@ -64,7 +64,7 @@ def test_pack_is_made_listed_and_not_worse_than_its_inputs(tmp_path, capsys):
             assert new_schema_errors(str(source), str(path)) == [], made
         assert _new_findings(source, path) == set(), made
     assert (out / "14-sanitize-fake-data.twbx").is_file()
-    assert (out / "54-ramps.tps").read_text(encoding="utf-8").lstrip().startswith("<")
+    assert (out / "64-ramps.tps").read_text(encoding="utf-8").lstrip().startswith("<")
     assert (out / "41-Preferences_new.tps").read_text(encoding="utf-8").lstrip().startswith("<")
     TwbParser(str(out / "14-sanitize-fake-data.twbx"))
 
