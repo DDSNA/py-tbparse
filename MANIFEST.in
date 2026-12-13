@@ -19,3 +19,4 @@ recursive-include tests/fixtures/style *
 recursive-include tests/fixtures/usage *
 include docs/demo/coffee-shop.twb
 recursive-include tests/fixtures/snapshots *
+recursive-include tests/fixtures/live *

@@ -1,0 +1,5 @@
+{"_note": "HAND-WRITTEN: first of two pages of fields for 'Sales Data'; not a recording.",
+ "data": {"publishedDatasourcesConnection": {"nodes": [{"name": "Sales Data", "projectName": "Default",
+   "fieldsConnection": {"pageInfo": {"hasNextPage": true, "endCursor": "cursor-1"}, "nodes": [
+     {"name": "Order ID", "columns": [{"name": "order_id", "table": {"name": "orders", "schema": "public", "database": {"name": "warehouse"}}}]}
+   ]}}]}}}

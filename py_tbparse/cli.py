@@ -17,6 +17,7 @@ import argparse
 import errno
 import json
 import os
+import re
 import sys
 import traceback
 import warnings
@@ -1568,6 +1569,127 @@ def _run_audit(argv: list[str]) -> int:
     return _finding_exit(found, args.fail_on, crashed)
 
 
+def _lineage_text(df: pd.DataFrame, fmt: str, server, generated_at, header: str, complete: bool) -> str:
+    if fmt == "json":
+        return json.dumps({"server": server, "generated_at": generated_at, "complete": complete,
+                           "rows": df.to_dict(orient="records")}, indent=2)
+    return header + "\n" + _df_text(df, fmt)
+
+
+def _fail_redacted(e: BaseException, secrets: list[str]) -> int:
+    """``_fail`` for the live command: the message is scrubbed of the token, and an unexpected error prints only the
+    frames (file, line, function) and never the source lines, local values or an exception chain."""
+    from . import live
+    code = exit_code_for(e)
+    if code in (0, INTERRUPTED) or (isinstance(e, OSError) and not isinstance(e, ConnectionError)):
+        return _fail(e)
+    msg = live.redact(str(e), secrets)
+    if code == 3 and not isinstance(e, ConnectionError):
+        print(f"internal error: {type(e).__name__}: {msg}", file=sys.stderr)
+        for fr in traceback.extract_tb(e.__traceback__):
+            print(f"  {fr.filename}:{fr.lineno} in {fr.name}", file=sys.stderr)
+        print("this is a bug in py-tbparse; please report it (the traceback is shortened so that it cannot hold a token)",
+              file=sys.stderr)
+    else:
+        print(f"error: {msg}", file=sys.stderr)
+    return code
+
+
+def _run_lineage(argv: list[str]) -> int:
+    ap = argparse.ArgumentParser(
+        prog="py-tbparse lineage",
+        description="List the published data sources (SQL Proxy connections) of a workbook and their fields. Without "
+                    "--live this is offline: nothing is sent anywhere and every row says not_queried. With --live "
+                    "the Tableau Metadata API is asked, read-only, which database table and column each field comes "
+                    "from. The token comes ONLY from the environment variables " + "TABLEAU_PAT_NAME and TABLEAU_PAT_SECRET "
+                    "(there is no flag, file or GUI field for it). https only. No redirect is followed. Nothing "
+                    "is written to the server and no data values are read. Exit codes: 0 all found or no published "
+                    "data source, 1 a data source not found, ambiguous or not visible to this user, 2 usage, 3 crash "
+                    "or the network stopped before any answer, 4 workbook unreadable, 5 refused (sign-in, Metadata "
+                    "API off, http, 429, output exists), 6 the answer was not the shape expected, 7 the run stopped "
+                    "part way (the table says which data sources are missing).",
+    )
+    ap.add_argument("workbook")
+    ap.add_argument("--live", action="store_true", help="ask the server (default: offline, nothing is sent)")
+    ap.add_argument("--server", help="with --live: the https:// address of Tableau Server or Tableau Cloud")
+    ap.add_argument("--site", help="with --live: the site's content URL (empty for the default site of Tableau Server)")
+    ap.add_argument("--timeout", type=float, help="with --live: seconds per request (default 20, at most 120)")
+    ap.add_argument("--delay", type=float, help="with --live: seconds between requests (default 0.5)")
+    ap.add_argument("--max-datasources", type=int, default=25, help="refuse a workbook with more published data sources (default 25)")
+    ap.add_argument("--max-requests", type=int, help="with --live: stop after this many requests (default 100)")
+    ap.add_argument("--api-version", help="with --live: the REST API version for sign-in (default 3.21)")
+    ap.add_argument("--format", "-f", choices=["table", "csv", "json"], default="table")
+    ap.add_argument("--output", "-o", help="write to this new file instead of stdout (an existing file is refused)")
+    args = ap.parse_args(argv)
+    live_only = {"--server": args.server, "--site": args.site, "--timeout": args.timeout, "--delay": args.delay,
+                 "--max-requests": args.max_requests, "--api-version": args.api_version}
+    if not args.live:
+        used = [k for k, v in live_only.items() if v is not None]
+        if used:
+            ap.error(f"{used[0]} is only used with --live")
+    if args.timeout is not None and not 0 < args.timeout <= 120:
+        ap.error("--timeout must be more than 0 and at most 120")
+    if args.delay is not None and not 0 <= args.delay <= 60:
+        ap.error("--delay must be between 0 and 60")
+    if args.max_datasources < 1 or (args.max_requests is not None and args.max_requests < 1):
+        ap.error("--max-datasources and --max-requests must be 1 or more")
+    if args.live and not args.server:
+        ap.error("--live needs --server https://...; nothing was sent")
+    if args.live and not re.fullmatch(r"[0-9]+\.[0-9]+", args.api_version or "3.21"):
+        ap.error("--api-version must look like 3.21")
+
+    secrets: list[str] = []
+    try:
+        if args.live:
+            from . import live
+            creds = live.Credentials.from_environment()
+            secrets = creds.values()
+            allow_http = os.environ.get(live.ENV_ALLOW_HTTP_LOOPBACK) == "1"
+            live.check_server(args.server, allow_http)   # usage and https checks before anything is read or sent
+        out = Path(args.output) if args.output else None
+        if out is not None and (out.exists() or _output.is_same_file(out, args.workbook)):
+            _create_output(out, "", inputs=(args.workbook,))   # raises the usual refusal before any request is made
+        parser = _load_workbook(args.workbook)
+        from .live import COLUMNS, header_line, offline_rows, published_datasources
+        sources = published_datasources(parser)
+        if len(sources) > args.max_datasources:
+            raise UsageError(f"the workbook has {len(sources)} published data sources, more than --max-datasources "
+                             f"{args.max_datasources}; nothing was sent")
+        if not sources:
+            print(f"{args.workbook}: no published data source (sqlproxy connection); nothing was sent", file=sys.stderr)
+        if not args.live:
+            header = "# offline: nothing was sent to any server; run with --live to look up the upstream tables"
+            _write(_lineage_text(offline_rows(sources), args.format, None, None, header, True), args.output,
+                   inputs=(args.workbook,))
+            return int(ExitCode.OK)
+        if not sources:
+            now = live.now_utc()
+            _write(_lineage_text(pd.DataFrame(columns=COLUMNS), args.format, None, now,
+                                 "# no published data source in the workbook; nothing was sent", True),
+                   args.output, inputs=(args.workbook,))
+            return int(ExitCode.OK)
+        cfg = live.LiveConfig(args.server, args.site or "", args.timeout or 20.0,
+                              0.5 if args.delay is None else args.delay, args.max_requests or 100,
+                              api_version=args.api_version or live.DEFAULT_API_VERSION)
+        client = live.MetadataClient(cfg, creds, allow_http_loopback=allow_http)
+        print(f"contacting {client.host} (site {args.site or '(default)'}): {len(sources)} published data source(s); "
+              "read-only", file=sys.stderr)
+        res = live.lookup(sources, client)
+        secrets = client.secrets() + secrets
+        text = _lineage_text(res.table, args.format, res.server, res.generated_at, header_line(res.server, res.generated_at),
+                             not res.stopped)
+        _write(text, args.output, inputs=(args.workbook,))
+        counts = res.table["status"].value_counts().to_dict()
+        print("lineage: " + ", ".join(f"{k} {v}" for k, v in sorted(counts.items())) + f"; {res.requests} request(s)",
+              file=sys.stderr)
+        if res.stopped:
+            missing = [k for k, v in res.statuses.items() if v == "not_queried"]
+            print(f"{res.stopped}; the table is partial, not queried: " + ", ".join(missing), file=sys.stderr)
+        return live.exit_code(res)
+    except Exception as e:
+        return _fail_redacted(e, secrets)
+
+
 def _run_sanitize(argv: list[str]) -> int:
     ap = argparse.ArgumentParser(
         prog="py-tbparse sanitize",
@@ -1875,6 +1997,7 @@ _SUBCOMMANDS = {
     "library": (_run_library, {}),
     "audit": (_run_audit, {}),
     "sanitize": (_run_sanitize, {}),
+    "lineage": (_run_lineage, {}),
     "prune": (_run_prune, {}),
     "sheet": (_run_sheet, {}),
     "dashboard": (_run_dashboard, {}),

@@ -1,0 +1,5 @@
+{"_note": "HAND-WRITTEN from Tableau's Metadata API documentation; not a recording of a real server.",
+ "data": {"publishedDatasourcesConnection": {"nodes": [{"name": "Customers", "projectName": "Default",
+   "fieldsConnection": {"pageInfo": {"hasNextPage": false, "endCursor": null}, "nodes": [
+     {"name": "Customer Name", "columns": [{"name": "cust_name", "table": {"name": "customers", "schema": null, "database": {"name": "crm"}}}]}
+   ]}}]}}}
