@@ -36,3 +36,5 @@ Nothing in this repository sets these; the owner does it once in the web UI (or 
 6. Optionally apply the same rule to `hotfix/**`, since `ci.yml` runs there too.
 
 Every PR reports exactly one `ci-ok`, from `ci.yml`, docs-only or not (`ci.yml` has no path filter; the `plan` job decides). A PR that mixes `.md` and code is not docs-only and gets the full run.
+
+<!-- proof line, do not merge -->
