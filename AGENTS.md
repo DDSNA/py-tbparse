@@ -20,9 +20,9 @@ brackets, which stay the source of truth. Where this digest and a section differ
 - **Test the way CI does.** Plain `pytest`, not `python -m pytest`, with `PYTHONPATH` at your worktree:
   `scripts/ci-like-tests.sh` (one file: `scripts/ci-like-tests.sh tests/test_joins.py`). Import test helpers with
   `sys.path.insert(0, str(Path(__file__).parent))`, never `from tests.x`. Run only the non-browser tests unless told otherwise. [Build / test / lint commands, docs/specs/agent-rules.md]
-- **Docs-only PR** (only `*.md` or `docs/**/*.png`): `ci.yml` is skipped and `ci-docs-only.yml` runs
-  `tests/test_api_doc.py` and `tests/test_exit_codes.py`. A new test that reads a `.md` file goes into its
-  `doc-tests` job. [Build / test / lint commands]
+- **Docs-only PR** (only `*.md` or `docs/**/*.png`): `ci.yml` still runs, its `plan` job detects the case, the
+  heavy jobs are skipped and `doc-tests` runs `tests/test_api_doc.py` and `tests/test_exit_codes.py`. A new test
+  that reads a `.md` file goes into the `doc-tests` job. [Build / test / lint commands]
 - **One Chromium at a time**, and none unless the spec needs it. Any change under `py_tbparse/webui/` needs a
   browser test. Never render tens of thousands of rows in a DOM. [docs/dev-loop.md Limits, Testing the GUI]
 - **Commits.** One logical change per commit, pushed after every step, so a cut-off agent loses at most one step.
@@ -159,14 +159,13 @@ manual "Run workflow" run add macOS 3.9 and 3.13; the `plan` job in `ci.yml` bui
 — don't drop `gui` from `build`'s `needs`, or a broken-page build can
 succeed and publish an artifact while the one job that would have caught
 it fails off to the side. The `gui` job sets `CI_REQUIRE_BROWSER=1`, which makes `tests/conftest.py` fail instead of
-skip when Playwright is missing or Chromium cannot launch; locally the tests still skip. `ci.yml` skips PRs that
-only change `*.md` or `docs/**/*.png` (`paths-ignore`), so such a PR gets
-no test jobs from it; `ci-docs-only.yml` runs the tests that read Markdown (`tests/test_api_doc.py`,
-`tests/test_exit_codes.py`) in its `doc-tests` job. A new test that reads a `.md` file must be added to that job.
-For branch protection, require the single check `ci-ok`
-(not `test`/`gui`): `ci.yml` reports it after the real jobs, and
-`ci-docs-only.yml` reports it for a docs-only PR. Keep the two path lists
-in sync. The details and the settings to apply are in `docs/ci-workflows.md`. Release
+skip when Playwright is missing or Chromium cannot launch; locally the tests still skip. A PR that only changes
+`*.md` or `docs/**/*.png` still runs `ci.yml`: the `plan` job detects it (`docs_only`), `test`, `gui`, `js-unit`,
+`docker` and `build` are skipped, and the `doc-tests` job runs the tests that read Markdown
+(`tests/test_api_doc.py`, `tests/test_exit_codes.py`). A new test that reads a `.md` file must be added to that job.
+For branch protection, require the single check `ci-ok` (not `test`/`gui`): `ci.yml` is the only workflow that
+reports it, for every PR. It is red if a job failed or was cancelled, or (outside a docs-only PR) was skipped.
+The details and the settings to apply are in `docs/ci-workflows.md`. Release
 (`.github/workflows/release.yml`) publishes to PyPI via trusted
 publishing (OIDC, no stored token) when a GitHub Release is published —
 this needs to be configured once on the PyPI project's "Trusted

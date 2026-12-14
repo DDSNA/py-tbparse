@@ -50,7 +50,7 @@ A6 and A7 may run in parallel after A4, but both edit `docs/cli.md` and `tests/t
    ```
 
    The second line is the whole non-browser suite (run it in the background and read the log tail). Browser tests (`tests/test_gui_*.py`) need Chromium; run them only when the spec says so, one file at a time, and say in the PR whether they ran. Corpus tests need `python scripts/fetch_corpus.py` first; say whether they ran. `tests/test_version.py` can fail in a worktree because the shared venv's editable install points at the main checkout: not a bug in the branch, say so if it happens.
-9. **CI.** After pushing, wait for the PR checks (`gh pr checks <n> --watch --interval 60` with a `timeout`), and report the result. A docs-only PR gets only `files`, `doc-tests` and `ci-ok`.
+9. **CI.** After pushing, wait for the PR checks (`gh pr checks <n> --watch --interval 60` with a `timeout`), and report the result. On a docs-only PR the heavy jobs are skipped; `plan`, `doc-tests` and `ci-ok` run.
 10. **Report** (to the caller): PR URL, what changed, test counts, what ran and what did not, open questions. Under 300 words.
 
 ## What none of these specs can verify

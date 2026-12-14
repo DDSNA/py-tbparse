@@ -7,12 +7,10 @@ on:
   # No branches filter: a PR runs for any base branch, including hotfix/**.
   # "Run workflow" in the Actions tab: the full matrix, macOS included, on any branch (a release rehearsal).
   workflow_dispatch:
+  # Every PR runs this workflow, so every PR gets exactly one `ci-ok`. A PR that only changes prose or the
+  # README pictures is told apart by the plan job (docs_only), which skips the heavy jobs and runs doc-tests.
+  # Pushes to main and hotfix/** and "Run workflow" runs are never docs-only.
   pull_request:
-    # A PR that only changes prose or the README pictures has nothing for the tests to see.
-    # Pushes to main and hotfix/** always run everything.
-    paths-ignore:
-      - "**/*.md"
-      - "docs/**/*.png"
 
 # A newer push to a PR branch cancels the older, superseded run of that PR. Push runs (main, master,
 # hotfix/**) get a group of their own, keyed on the unique run id: they are never cancelled, and never queued
@@ -23,22 +21,51 @@ concurrency:
   group: ci-${{ github.workflow }}-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
-# Nothing here writes to the repository or the PR; the jobs only read the code.
+# Nothing here writes to the repository or the PR; the jobs only read the code. pull-requests: read is for
+# the plan job, which lists a PR's changed files to decide whether it is docs-only.
 permissions:
   contents: read
+  pull-requests: read
 
 jobs:
   plan:
     # Picks the test matrix. macOS runs only for a release (owner 2026-12-10: macOS is slow to get a runner and
     # not worth waiting for during development). A release commit is a push whose diff changes the version line
     # of pyproject.toml; a manual "Run workflow" run also gets macOS. PRs and every other push skip it.
+    # It also decides docs_only: a PR whose every changed file is *.md or docs/**/*.png. Nothing else
+    # (push, workflow_dispatch) is ever docs-only.
     runs-on: ubuntu-24.04
     outputs:
       matrix: ${{ steps.pick.outputs.matrix }}
+      docs_only: ${{ steps.docs.outputs.docs_only }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
           fetch-depth: 2
+
+      - name: Is this a docs-only PR?
+        id: docs
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EVENT: ${{ github.event_name }}
+          PR_FILES_URL: repos/${{ github.repository }}/pulls/${{ github.event.pull_request.number }}/files
+        run: |
+          if [ "$EVENT" != "pull_request" ]; then
+            echo "docs_only=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          # Two steps, not a pipe: if the API call fails, this step fails and ci-ok goes red.
+          files=$(gh api --paginate "$PR_FILES_URL" --jq '.[].filename')
+          others=$(echo "$files" | grep -v -E '\.md$|^docs/.*\.png$' || true)
+          if [ -z "$files" ]; then
+            echo "No changed files returned for the PR, treating it as not docs-only."
+            echo "docs_only=false" >> "$GITHUB_OUTPUT"
+          elif [ -z "$others" ]; then
+            echo "docs_only=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "docs_only=false" >> "$GITHUB_OUTPUT"
+            echo "Not docs-only, the full run is needed for:"; echo "$others"
+          fi
 
       - name: Pick the matrix
         id: pick
@@ -71,6 +98,7 @@ jobs:
 
   test:
     needs: plan
+    if: needs.plan.outputs.docs_only != 'true'
     runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
@@ -97,6 +125,8 @@ jobs:
           py-tbparse tests/fixtures/test_for_wenjie.twb overview
 
   gui:
+    needs: plan
+    if: needs.plan.outputs.docs_only != 'true'
     # Drives the browser GUI in a real headless Chromium. The endpoint-level
     # tests can't see the page's JavaScript, so this is the only job that
     # would catch a broken <script>.
@@ -130,6 +160,8 @@ jobs:
         run: pytest -q -rs tests/test_gui_*.py
 
   js-unit:
+    needs: plan
+    if: needs.plan.outputs.docs_only != 'true'
     # The GUI's table logic (search, filters, sort, rename review) with Node's built-in test runner:
     # no browser, no npm packages, no package.json. tests/js/load.js explains how app.js is loaded.
     runs-on: ubuntu-24.04
@@ -146,6 +178,8 @@ jobs:
         run: node --test tests/js/*.test.js
 
   docker:
+    needs: plan
+    if: needs.plan.outputs.docs_only != 'true'
     # Builds the server image and drives it the way a TLS proxy would: forwarded Host, https Origin, cookie.
     runs-on: ubuntu-24.04
     timeout-minutes: 15
@@ -188,6 +222,7 @@ jobs:
 
   build:
     runs-on: ubuntu-24.04
+    # Skipped on a docs-only PR because test and gui are skipped.
     needs: [test, gui]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
@@ -246,15 +281,57 @@ jobs:
           name: sbom
           path: sbom.cdx.json
 
-  ci-ok:
-    # The one check to require in branch protection. Real PRs get it from here, after the jobs
-    # above; a PR that only changes prose gets it from ci-docs-only.yml, because paths-ignore
-    # above skips this whole workflow for such a PR (a skipped workflow reports nothing).
-    if: always()
-    needs: [plan, test, gui, js-unit, docker, build]
+  # Only for a docs-only PR: the two tests that read Markdown files (tests/test_api_doc.py reads docs/api.md
+  # and runs its examples; tests/test_exit_codes.py reads the exit-code table in docs/cli.md), so a docs-only
+  # PR can still break them. When a new test reads a .md file, add it here (AGENTS.md, CI section).
+  doc-tests:
+    needs: plan
+    if: needs.plan.outputs.docs_only == 'true'
     runs-on: ubuntu-24.04
+    timeout-minutes: 10
     steps:
-      - name: Every job succeeded
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+
+      - name: Set up Python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
+        with:
+          python-version: "3.12"
+
+      - name: Install package with test extras
+        run: pip install -e ".[test]"
+
+      - name: Run the tests that read Markdown files
+        run: pytest -q tests/test_api_doc.py tests/test_exit_codes.py
+
+  ci-ok:
+    # The one check to require in branch protection; every PR and push gets it from here.
+    # always() so that a failed, cancelled or skipped job turns this red instead of skipping it
+    # (a skipped required check counts as passing).
+    if: always()
+    needs: [plan, test, gui, js-unit, docker, build, doc-tests]
+    runs-on: ubuntu-24.04
+    env:
+      DOCS_ONLY: ${{ needs.plan.outputs.docs_only }}
+      PLAN: ${{ needs.plan.result }}
+      DOC_TESTS: ${{ needs.doc-tests.result }}
+      # Every job but doc-tests, which only runs for a docs-only PR.
+      MAIN_JOBS: ${{ needs.plan.result }} ${{ needs.test.result }} ${{ needs.gui.result }} ${{ needs.js-unit.result }} ${{ needs.docker.result }} ${{ needs.build.result }}
+    steps:
+      - name: Check the results
         run: |
-          echo "results: ${{ join(needs.*.result, ' ') }}"
-          test "${{ contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled') || contains(needs.*.result, 'skipped') }}" = false
+          echo "docs_only=$DOCS_ONLY plan=$PLAN doc-tests=$DOC_TESTS"
+          echo "plan test gui js-unit docker build: $MAIN_JOBS"
+          # Any failed or cancelled job is red, whatever the kind of PR.
+          for r in $MAIN_JOBS $DOC_TESTS; do
+            if [ "$r" = failure ] || [ "$r" = cancelled ]; then echo "A job $r."; exit 1; fi
+          done
+          test "$PLAN" = success
+          if [ "$DOCS_ONLY" = "true" ]; then
+            # Docs-only PR: the heavy jobs are skipped on purpose; doc-tests must have passed.
+            test "$DOC_TESTS" = success
+          else
+            # Anything else: every job must have succeeded. A skipped one is red.
+            for r in $MAIN_JOBS; do
+              if [ "$r" != success ]; then echo "A job is $r, not success."; exit 1; fi
+            done
+          fi
