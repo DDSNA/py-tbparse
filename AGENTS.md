@@ -10,7 +10,7 @@ brackets, which stay the source of truth. Where this digest and a section differ
   `git log --format='%an <%ae> | %cn <%ce>' origin/main..HEAD` before pushing. [Commit / PR conventions]
 - **Never** push to `main`, force-push, merge (implementers and reviewers), publish a release, or bump the version
   in a PR. Merging is the coordinator's job, releases are the owner's. [Release rules, Versioning,
-  docs/specs/agent-rules.md]
+  docs/specs/agent-rules.md]. Use `candidate` for pre-launch development merging and `main` for releases.
 - **`hotfix/X.Y.Z` branches** are never merged into `main`, never force-pushed and never deleted. [Versioning]
 - **Python 3.9.** `requires-python` is `>=3.9` and CI runs 3.9, so no `match`, no `X | Y` in annotations that
   are evaluated at runtime, and no nested f-strings that reuse the same quote. Use
